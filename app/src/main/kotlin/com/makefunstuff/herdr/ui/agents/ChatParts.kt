@@ -106,7 +106,7 @@ sealed interface ChatRow {
     }
     data class Diff(override val key: String, val diff: FileDiff) : ChatRow
     data class Notice(val item: ChatItem.Notice) : ChatRow { override val key get() = item.id }
-    data class Screen(val text: String) : ChatRow { override val key get() = "screen" }
+    data class Screen(val text: String, val wrap: Boolean = false) : ChatRow { override val key get() = "screen" }
     data class Earlier(val loading: Boolean, val limit: Boolean) : ChatRow { override val key = "truncated" }
     data class Info(override val key: String, val text: String) : ChatRow
     /** When a turn started: `10:05`, or `Oct 16, 09:12` on another day. */
@@ -251,7 +251,7 @@ fun ChatRowView(row: ChatRow, onToggle: (ChatRow.Head) -> Unit = {}, onThought: 
         is ChatRow.Diff -> EditDiff(row.diff, row.key)
         is ChatRow.Tools -> ToolGroup(row.tools, row.lines)
         is ChatRow.Notice -> NoticeLine(row.item.text)
-        is ChatRow.Screen -> SelectionContainer { CodeBlock(row.text) }
+        is ChatRow.Screen -> SelectionContainer { CodeBlock(row.text, wrap = row.wrap) }
         is ChatRow.Earlier -> if (row.limit) NoticeLine("Showing the latest 32 MB of this conversation") else {
             QuietButton(onClick = onEarlier, enabled = !row.loading, modifier = Modifier.fillMaxWidth()) {
                 Text(if (row.loading) "Loading earlier messages…" else "Load earlier messages")

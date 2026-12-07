@@ -519,7 +519,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val settledRows = remember(turns, steps, openedTurns, today, ahead, zone) {
         chatRows(turns.dropLast(1), steps, null, openedTurns, machineNow, changes = changes) { clock(it - ahead, now, zone) }
     }
-    val rows = remember(settledRows, turns, steps, live, openedTurns, machineNow, onTheWay, queued, state.source, state.screen, state.truncated, state.loadingEarlier, state.historyLimitReached, state.thinking, waitingVoice) {
+    val rows = remember(settledRows, turns, steps, live, openedTurns, machineNow, onTheWay, queued, state.source, state.screen, state.truncated, state.loadingEarlier, state.historyLimitReached, state.thinking, waitingVoice, kind) {
         buildList {
             if (state.truncated) add(ChatRow.Earlier(state.loadingEarlier, state.historyLimitReached))
             when (state.source) {
@@ -531,7 +531,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     add(ChatRow.Info("screen-note", "No transcript for this agent, so this is its screen"))
                     // TUIs pad with blank rows; one blank line is enough on a phone.
                     val screen = state.screen.lines().takeLast(200).joinToString("\n").replace(Regex("\n\\s*\n(\\s*\n)+"), "\n\n")
-                    if (screen.isNotBlank()) add(ChatRow.Screen(screen))
+                    if (screen.isNotBlank()) add(ChatRow.Screen(screen, wrap = com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)))
                 }
                 AgentChat.Source.Loading -> {}
             }

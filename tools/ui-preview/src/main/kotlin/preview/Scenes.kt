@@ -567,6 +567,12 @@ fun scenes(): List<Scene> = listOf(
             obj()
         }
     }, actions = { tapLabel("Model gemini-4-neon-high"); tapText("Usage and limits"); settle() }),
+    Scene("chat-agy-screen-mobile", route = Routes.agent(DEVBOX, SITE_AGENT), widthDp = 360, setup = {
+        val h = host(DEVBOX)
+        h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
+        h.transcripts = emptyMap()
+        h.screens += SITE_AGENT to "Agy is waiting for its first saved conversation. This long terminal line should wrap inside the phone instead of needing horizontal scrolling.\n等待会话记录生成，手机上的聊天内容应当按屏幕宽度自动换行。"
+    }),
     Scene("chat-codex", route = Routes.agent(DEVBOX, SITE_AGENT)),
     Scene("chat-markdown-table", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
         host(DEVBOX).transcripts += Demo.SITE_SESSION to Demo.resource("codex-table.jsonl")
@@ -1024,6 +1030,10 @@ fun scenes(): List<Scene> = listOf(
 
     // A pane as a live terminal.
     Scene("terminal", route = Routes.terminal(DEVBOX, APP_SHELL)),
+    Scene("terminal-agy-mobile", route = Routes.terminal(DEVBOX, Demo.SITE_AGENT), widthDp = 360, setup = {
+        val h = host(DEVBOX)
+        h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
+    }),
     Scene("terminal-codex", route = Routes.terminal(DEVBOX, Demo.SITE_AGENT)),
     // A swipe back: the phone's own copy of the history, the computer's window left where it is.
     Scene("terminal-history", route = Routes.terminal(DEVBOX, APP_SHELL), actions = { scrollBack() }),

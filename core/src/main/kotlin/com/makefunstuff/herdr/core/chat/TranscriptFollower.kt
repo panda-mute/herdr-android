@@ -52,7 +52,7 @@ object TranscriptFollower {
             tr '\000' '\n' < "${'$'}proc/environ" 2>/dev/null | grep -Fx "HERDR_PANE_ID=${'$'}value" >/dev/null || continue
             log=${'$'}(readlink "${'$'}proc/fd/1" 2>/dev/null)
             case "${'$'}log" in */antigravity-cli/log/cli-*.log)
-              id=${'$'}(sed -n 's/.*cascade_id:\([0-9a-f-]*\).*/\1/p' "${'$'}log" | tail -n 1)
+              id=${'$'}(sed -n -e 's/.*cascade_id:\([0-9a-f-]*\).*/\1/p' -e 's/.*Resuming conversation \([0-9a-f-]*\).*/\1/p' -e 's/.*Streaming conversation \([0-9a-f-]*\).*/\1/p' -e 's/.*Starting conversation update stream for \([0-9a-f-]*\).*/\1/p' "${'$'}log" | tail -n 1)
               [ -n "${'$'}id" ] || continue
               candidate="${'$'}HOME/.gemini/antigravity-cli/brain/${'$'}id/.system_generated/logs/transcript.jsonl"
               [ -f "${'$'}candidate" ] && f="${'$'}candidate" && break ;;

@@ -38,7 +38,7 @@ class AgyTest {
         val agent = ProcessBuilder("python3", "-c", "import ctypes,time; ctypes.CDLL(None).prctl(15,b'agy',0,0,0); time.sleep(30)")
             .redirectOutput(log).also { it.environment()["HERDR_PANE_ID"] = "test-agy-pane" }.start()
         try {
-            log.writeText("cascade_id:abc-123 other=value\n")
+            log.writeText("GetConversationDetail: found conversation unrelated\nResuming conversation abc-123\nStreaming conversation abc-123\nGetConversationDetail: found conversation unrelated\n")
             Thread.sleep(150)
             val p = ProcessBuilder("sh", "-c", TranscriptFollower.command(AgentSessionRef("agy","pane","test-agy-pane")))
                 .also { it.environment()["HOME"] = home.path }.start()

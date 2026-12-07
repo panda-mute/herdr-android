@@ -126,7 +126,7 @@ fun MarkdownText(
 
 /** Code (`.markdown-code`): JetBrains Mono on `--bg-panel` in a hairline box, `--radius-lg`, scrolling sideways; [copyable] adds a copy button. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, copyable: Boolean = false) {
+fun CodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, copyable: Boolean = false, wrap: Boolean = false) {
     val context = LocalContext.current
     val shape = RectangleShape
     Box(modifier.fillMaxWidth().clip(shape).background(Herdr.colors.panel).border(1.dp, Herdr.colors.line, shape)) {
@@ -137,10 +137,10 @@ fun CodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.M
             lineHeight = 19.sp,
             maxLines = maxLines,
             color = MaterialTheme.colorScheme.onSurface,
-            softWrap = false,
+            softWrap = wrap,
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
                 .padding(start = 12.dp, end = if (copyable) 48.dp else 12.dp, top = 10.dp, bottom = 10.dp),
         )
         if (copyable) {
