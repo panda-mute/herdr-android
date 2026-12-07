@@ -579,3 +579,35 @@ private fun SwitchAgyModel(
             style = MaterialTheme.typography.bodySmall, color = if (note != null) c.notice else c.muted)
     }
 }
+
+/** Native quota cards; preserve the CLI text when its format isn't recognised. */
+@Composable
+fun AgyUsageSheet(text: String, onDismiss: () -> Unit) {
+    val limits = remember(text) { com.makefunstuff.herdr.core.chat.AgyUsage.parse(text) }
+    val c = Herdr.colors
+    HerdrSheet(onDismissRequest = onDismiss) {
+        SheetTitle("agy usage", subtitle = "Remaining account quota")
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            if (limits.isEmpty()) Text(text, color = c.text)
+            limits.groupBy { it.group }.forEach { (group, quotas) ->
+                Text(group, style = MaterialTheme.typography.titleMedium, color = c.strong)
+                quotas.forEach { quota ->
+                    Surface(Modifier.fillMaxWidth(), color = c.panel) {
+                        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                            Text(quota.name, style = MaterialTheme.typography.labelLarge, color = c.muted)
+                            Text("${quota.remaining}% remaining", style = MaterialTheme.typography.titleLarge, color = c.strong)
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { (quota.remaining / 100).toFloat() }, modifier = Modifier.fillMaxWidth(),
+                                color = if (quota.remaining < 20) c.notice else c.accent,
+                            )
+                            quota.reset?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted) }
+                        }
+                    }
+                }
+            }
+            Text("Read from this session's /usage. Limits are shared within each model group. Request tokens are shown separately in the model panel.",
+                style = MaterialTheme.typography.bodySmall, color = c.muted)
+        }
+        Spacer(Modifier.height(Space.m))
+    }
+}

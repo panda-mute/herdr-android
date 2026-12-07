@@ -803,9 +803,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         )
     }
     agyUsage?.let { usage ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = { agyUsage = null }, title = { Text("agy usage") },
-            text = { androidx.compose.foundation.lazy.LazyColumn { item { Text(usage) } } },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { agyUsage = null }) { Text("Close") } })
+        AgyUsageSheet(usage, onDismiss = { agyUsage = null })
     }
     if (modelSheet) pill?.let { p ->
         val agy = com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)

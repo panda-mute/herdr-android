@@ -2,6 +2,8 @@ package com.makefunstuff.herdr.core.chat
 
 import com.makefunstuff.herdr.core.ssh.HerdrCommands
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** The CLI is the authority for available models, modes and account quotas. */
@@ -68,20 +70,30 @@ object AgySettings {
         api.type(pane, "/usage")
         var page = waitScreen(api, pane) { it.contains("Models & Quota") }
         val pages = mutableListOf<String>()
-        repeat(8) {
-            val content = page.substringAfter("Models & Quota").substringBefore("↑/↓").lines()
-                .filterNot { it.trim().startsWith("Account:") || it.contains("? for shortcuts") }.joinToString("\n").trim()
-            if (content !in pages) pages += content
-            val range = Regex("\\((\\d+)[–-](\\d+) of (\\d+) lines\\)").find(page)
-            if (range == null || range.groupValues[2] == range.groupValues[3]) {
-                api.keys(pane, listOf("esc"), false)
-                return pages.joinToString("\n\n")
+        try {
+            repeat(32) {
+                val content = page.substringAfter("Models & Quota", page).substringBefore("↑/↓").lines()
+                    .filterNot { it.trim().startsWith("Account:") || it.contains("? for shortcuts") ||
+                        Regex("\\(\\d+[–-]\\d+ of \\d+ lines\\)").containsMatchIn(it) }.joinToString("\n").trim()
+                if (content !in pages) pages += content
+                val range = Regex("\\((\\d+)[–-](\\d+) of (\\d+) lines\\)").find(page)
+                if (range == null || range.groupValues[2] == range.groupValues[3]) return pages.joinToString("\n\n")
+                api.keys(pane, listOf("pgdn"), false)
+                val previousRange = range.value
+                page = waitScreen(api, pane) { next ->
+                    val nextRange = Regex("\\(\\d+[–-]\\d+ of \\d+ lines\\)").find(next)?.value
+                    nextRange != null && nextRange != previousRange
+                }
             }
-            api.keys(pane, listOf("pgdn"), false)
-            delay(200)
-            page = api.read(pane, 160, visible = true)
+            throw IOException("The agy quota viewer has too many pages. Check its terminal.")
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    val visible = api.read(pane, 160, visible = true)
+                    if (visible.contains("Models & Quota") || visible.contains("pgup/pgdown Page"))
+                        api.keys(pane, listOf("esc"), false)
+                } catch (_: Exception) { }
+            }
         }
-        api.keys(pane, listOf("esc"), false)
-        return pages.joinToString("\n\n")
     }
 }
