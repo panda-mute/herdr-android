@@ -101,3 +101,17 @@ does not infer a quota or context-window size from those counts.
 agy's visible approval menus are polled while its chat is open, including when
 classic herdr reports idle or working rather than blocked. Before sending an answer,
 the phone rechecks the question and choices against the current visible menu.
+
+### Session usage scope
+
+Codex, Claude and agy open the same session usage sheet from the top of the model
+panel. Context occupancy and last-request counts are separate from remaining
+account quota. The machine-wide report is available through an explicit
+“View machine usage · all providers” action.
+
+For Claude and Codex, a machine account is shown only as a candidate for an
+unprefixed native model, with the billing association marked unverified. Custom
+or provider-prefixed models do not inherit a subscription just because they run
+in that CLI. agy quota comes from its signed-in `/usage` viewer, refreshed only
+while idle. Read timestamps, cached/error states and elapsed reset times remain
+visible; an elapsed reset never silently changes quota to 100%.

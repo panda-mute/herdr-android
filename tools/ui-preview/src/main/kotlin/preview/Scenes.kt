@@ -656,6 +656,18 @@ fun scenes(): List<Scene> = listOf(
     }),
     Scene("chat-commands", route = Routes.agent(DEVBOX, APP_AGENT), setup = { held(); replies() }, actions = { type("/") }),
     Scene("chat-files", route = Routes.agent(DEVBOX, APP_AGENT), actions = { type("Look at @mach") }),
+    Scene("chat-usage-claude", route = Routes.agent(DEVBOX, APP_AGENT), actions = {
+        tapLabel("Model Opus 5.5, context 62% full"); tapText("Usage and limits"); settle()
+    }),
+    Scene("chat-usage-codex", route = Routes.agent(DEVBOX, SITE_AGENT), actions = {
+        tapLabel("Model GPT-5.5, context 20% full"); tapText("Usage and limits"); settle()
+    }),
+    Scene("chat-usage-custom", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
+        val h = host(DEVBOX)
+        h.transcripts = h.transcripts.mapValues { it.value.replace("gpt-5.5", "remote-magpie/pipio/gpt-6-astra") }
+    }, actions = {
+        tapLabel("Model remote-magpie/pipio/gpt-6-astra, context 20% full"); tapText("Usage and limits"); settle()
+    }),
     Scene("chat-model", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapLabel("Model Opus 5.5, context 62% full") }),
     // The menu offers to restart it on the same conversation: asked first, with words to send once it's back,
     // or in one tap that then tells it to continue (its steps over the chat).

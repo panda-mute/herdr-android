@@ -332,6 +332,16 @@ fun ModelSheet(
     val percent = pill.percent
     HerdrSheet(onDismissRequest = onDismiss) {
         SheetTitle(pill.title, subtitle = agent)
+        if (onUsage != null) {
+            Spacer(Modifier.height(Space.s))
+            ListRow(
+                title = "Usage and limits",
+                subtitle = limit ?: "What each provider allows, and what was used",
+                leading = { Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(20.dp)) },
+                trailing = { Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
+                onClick = onUsage,
+            )
+        }
         if (onSwitch != null) {
             if (agy) SwitchAgyModel(use, agyModels, switchNote, onSwitch, onModes, agyModelError, onAgyModels)
             else if (codex) SwitchCodexModel(use, codexModels, switchNote, onSwitch) else SwitchModel(use, switchNote, onSwitch)
@@ -385,16 +395,6 @@ fun ModelSheet(
                 leading = { Icon(HerdrIcons.Cpu, null, tint = c.muted, modifier = Modifier.size(20.dp)) },
                 trailing = { Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
                 onClick = onChange,
-            )
-        }
-        if (onUsage != null) {
-            Spacer(Modifier.height(if (onChange != null) 0.dp else Space.s))
-            ListRow(
-                title = "Usage and limits",
-                subtitle = limit ?: "What each provider allows, and what was used",
-                leading = { Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(20.dp)) },
-                trailing = { Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp)) },
-                onClick = onUsage,
             )
         }
         Spacer(Modifier.height(Space.m))
@@ -577,37 +577,5 @@ private fun SwitchAgyModel(
         onModes?.let { action -> HerdrChip("Execution mode…", selected = false, onClick = { if (note == null) action() }) }
         Text(note ?: "Model changes also apply to new sessions. Execution modes come from this CLI's available settings.",
             style = MaterialTheme.typography.bodySmall, color = if (note != null) c.notice else c.muted)
-    }
-}
-
-/** Native quota cards; preserve the CLI text when its format isn't recognised. */
-@Composable
-fun AgyUsageSheet(text: String, onDismiss: () -> Unit) {
-    val limits = remember(text) { com.makefunstuff.herdr.core.chat.AgyUsage.parse(text) }
-    val c = Herdr.colors
-    HerdrSheet(onDismissRequest = onDismiss) {
-        SheetTitle("agy usage", subtitle = "Remaining account quota")
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-            if (limits.isEmpty()) Text(text, color = c.text)
-            limits.groupBy { it.group }.forEach { (group, quotas) ->
-                Text(group, style = MaterialTheme.typography.titleMedium, color = c.strong)
-                quotas.forEach { quota ->
-                    Surface(Modifier.fillMaxWidth(), color = c.panel) {
-                        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                            Text(quota.name, style = MaterialTheme.typography.labelLarge, color = c.muted)
-                            Text("${quota.remaining}% remaining", style = MaterialTheme.typography.titleLarge, color = c.strong)
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { (quota.remaining / 100).toFloat() }, modifier = Modifier.fillMaxWidth(),
-                                color = if (quota.remaining < 20) c.notice else c.accent,
-                            )
-                            quota.reset?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted) }
-                        }
-                    }
-                }
-            }
-            Text("Read from this session's /usage. Limits are shared within each model group. Request tokens are shown separately in the model panel.",
-                style = MaterialTheme.typography.bodySmall, color = c.muted)
-        }
-        Spacer(Modifier.height(Space.m))
     }
 }

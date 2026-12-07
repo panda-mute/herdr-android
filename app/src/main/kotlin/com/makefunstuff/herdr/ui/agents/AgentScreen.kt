@@ -756,7 +756,35 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     }
     var agyModes by remember { mutableStateOf<com.makefunstuff.herdr.core.chat.BlockedPrompt?>(null) }
     var agyModelPicker by remember { mutableStateOf(false) }
-    var agyUsage by remember { mutableStateOf<String?>(null) }
+    var usageOpen by remember(paneId) { mutableStateOf(false) }
+    var agyUsage by remember(paneId) { mutableStateOf<String?>(null) }
+    var usageProblem by remember(paneId) { mutableStateOf<String?>(null) }
+    var usageBusy by remember(paneId) { mutableStateOf(false) }
+    var agyUsageAt by remember(paneId) { mutableStateOf<Long?>(null) }
+    fun refreshUsage() {
+        if (usageBusy) return
+        usageProblem = null
+        val isAgy = com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)
+        if (isAgy && (status !in setOf(AgentStatus.Idle, AgentStatus.Done) || !host.online)) {
+            usageProblem = "Wait until agy is idle and connected to refresh its quota."
+            return
+        }
+        usageBusy = true
+        scope.launch {
+            try {
+                if (isAgy) {
+                    agyUsage = com.makefunstuff.herdr.core.chat.AgySettings.usage(session.awaitAgent(paneId), paneId)
+                    agyUsageAt = container.usage.nowSeconds()
+                } else {
+                    container.usage.read(session, fresh = true)
+                    usageProblem = container.usage.problems.value[machineId]
+                    if (!host.machine.allowHostScripts) usageProblem = "Enable machine usage collection to read account limits."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { usageProblem = e.message ?: "Couldn't refresh usage" }
+            finally { usageBusy = false }
+        }
+    }
     var agyBusy by remember { mutableStateOf(false) }
     fun agyAction(action: suspend () -> Unit) {
         if (agyBusy) return
@@ -802,8 +830,18 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             confirmButton = { androidx.compose.material3.TextButton(enabled = !agyBusy, onClick = { closeModes() }) { Text("Cancel") } },
         )
     }
-    agyUsage?.let { usage ->
-        AgyUsageSheet(usage, onDismiss = { agyUsage = null })
+    if (usageOpen) {
+        val latest by container.usage.latest.collectAsStateWithLifecycle()
+        val provider = com.makefunstuff.herdr.core.usage.SessionUsage.candidate(kind, state.use?.model, latest[machineId]?.report)
+        SessionUsageSheet(
+            agent = kind ?: name, use = state.use, provider = provider, agyText = agyUsage,
+            busy = usageBusy, problem = usageProblem,
+            readAt = if (com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)) agyUsageAt else provider?.readAt,
+            now = container.usage.nowSeconds(), zone = container.usage.zone(),
+            onRefresh = ::refreshUsage,
+            onAll = if (inBubble) null else ({ usageOpen = false; nav.navigate(Routes.usage(machineId)) }),
+            onDismiss = { usageOpen = false },
+        )
     }
     if (modelSheet) pill?.let { p ->
         val agy = com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)
@@ -825,17 +863,16 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 com.makefunstuff.herdr.core.chat.CodexModels.parse(session.awaitConnection().run(com.makefunstuff.herdr.core.chat.CodexModels.COMMAND, 20).stdout)
             }.getOrElse { emptyList() }
         }
-        val left = kind?.let { UsageRules.leftFor(it, latest[machineId]?.report, container.usage.nowSeconds(), container.usage.zone()) }
         ModelSheet(
             p, agent = listOfNotNull(kind ?: name, host.machine.label).joinToString(" on "),
             stateLabel = agent?.stateLabels?.get(agent.agentStatusRaw)?.takeIf { it != agent.agentStatusRaw },
             reported = agent?.tokens.orEmpty().filterKeys { it != "model" && it != "context" },
-            limit = left?.let { "${it.provider.name}: ${it.words}" },
-            onUsage = if (agy) ({
-                if (!agyBusy && status != AgentStatus.Working && status != AgentStatus.Blocked && host.online) {
-                    agyAction { agyUsage = com.makefunstuff.herdr.core.chat.AgySettings.usage(session.awaitAgent(paneId), paneId); modelSheet = false }
-                } else context.toast("Wait until agy is ready.")
-            }) else if (inBubble) null else ({ modelSheet = false; nav.navigate(Routes.usage(machineId)) }),
+            limit = "Current session and account quota",
+            onUsage = {
+                modelSheet = false
+                usageOpen = true
+                refreshUsage()
+            },
             onDismiss = { modelSheet = false },
             onSwitch = if (com.makefunstuff.herdr.core.chat.AgentSettings.canSwitch(kind) && !onCore) ({ command ->
                 modelSheet = false
