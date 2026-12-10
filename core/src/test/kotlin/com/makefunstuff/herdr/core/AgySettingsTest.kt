@@ -30,6 +30,22 @@ esc to cancel                           Gemini 4 Neon · high
         assertEquals(listOf("down", "enter"), p.keysFor(1))
         assertNull(AgySettings.prompt("> Explain this code\nSome output\n? for shortcuts"))
     }
+    @Test fun sessionAllowanceDoesNotRequirePermanentChangeGuard() {
+        val screen = """
+            Allow this command?
+            > 1. Yes, run command
+              2. Always allow in this conversation
+              3. Always allow for commands matching this pattern
+              4. No, cancel
+
+              ↑/↓ Navigate · enter select · esc cancel
+        """.trimIndent()
+        val p = assertNotNull(AgySettings.prompt(screen))
+        assertEquals(listOf(OptionRole.Yes, OptionRole.Always, OptionRole.Always, OptionRole.No), p.options.indices.map { p.role(it) })
+        assertEquals(false, p.requiresAlwaysAllowGuard(1))
+        assertEquals(true, p.requiresAlwaysAllowGuard(2))
+        assertEquals("Yes, for this conversation", p.shortLabel(1))
+    }
     @Test fun readsAvailableModesWithoutInventingAuto() {
         val screen = """
 Settings

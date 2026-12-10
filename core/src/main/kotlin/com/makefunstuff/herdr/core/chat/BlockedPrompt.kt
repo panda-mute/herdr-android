@@ -72,6 +72,13 @@ data class BlockedPrompt(
         }
     }
 
+    /** Session-scoped allowances expire with the agent conversation and do not need the permanent-change guard. */
+    fun requiresAlwaysAllowGuard(index: Int): Boolean {
+        if (role(index) != OptionRole.Always) return false
+        val label = options[index].label
+        return !SESSION_SCOPED_ALLOW.containsMatchIn(label)
+    }
+
     /**
      * A short label for a button: the key the menu binds goes ("Yes, proceed (y)"), a permanent
      * allow says what it allows ("Always for npm run"), and "No, and tell Claude what to do
@@ -85,7 +92,8 @@ data class BlockedPrompt(
                 DONT_ASK_FOR.find(label)?.let { m ->
                     val what = m.groupValues[1].trim().removePrefix("commands that start with ").removeSuffix(" commands").trim()
                     "Always for $what"
-                } ?: ALWAYS_ALLOW.find(label)?.let { "Always allow ${it.groupValues[1].trim()}" }
+                } ?: SESSION_SCOPED_ALLOW.find(label)?.let { "Yes, for this ${it.groupValues[3].lowercase()}" }
+                ?: ALWAYS_ALLOW.find(label)?.let { "Always allow ${it.groupValues[1].trim()}" }
                 ?: SESSION.find(label)?.let { "Yes, for this session" }
                 ?: label
             }
@@ -128,6 +136,7 @@ data class BlockedPrompt(
         private val DONT_ASK_FOR = Regex("don'?t ask again for (.+)$", RegexOption.IGNORE_CASE)
         private val ALWAYS_ALLOW = Regex("always allow (.+)$", RegexOption.IGNORE_CASE)
         private val SESSION = Regex("(for|during) (this|the) session", RegexOption.IGNORE_CASE)
+        private val SESSION_SCOPED_ALLOW = Regex("\\b(in|for|during) (this|the) (conversation|session)\\b", RegexOption.IGNORE_CASE)
         private val SPACE_TOGGLES = Regex("\\b(space|␣)\\b[^·]*toggle", RegexOption.IGNORE_CASE)
         private val TICK = Regex("^(?:\\[([ xX✓✔])\\]|([☐☑☒]))\\s*(.*)$")
         /** Claude Code's question form: its footer, its question tabs and a single question's chip. */

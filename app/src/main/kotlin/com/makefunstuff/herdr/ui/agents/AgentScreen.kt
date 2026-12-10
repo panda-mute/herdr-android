@@ -350,7 +350,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 if (asked == null) return
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
                 // "Yes, and don't ask again" changes what the agent may do for good: the fingerprint first, when that is on.
-                if (asked.role(p.index) == OptionRole.Always) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
+                if (asked.requiresAlwaysAllowGuard(p.index)) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
                 else choose()
             }
             is PromptPress.Tell -> if (asked != null) { telling = Telling(asked, p.index); reply() }
