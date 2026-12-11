@@ -258,7 +258,7 @@ fun QuestionCard(
                 }
                 prompt != null && prompt.options.size <= 2 -> prompt.options.forEachIndexed { i, o ->
                     // A permanent allow carries the fingerprint, as it asks for one first.
-                    val always = prompt.requiresAlwaysAllowGuard(i)
+                    val always = prompt.role(i) == OptionRole.Always
                     AnswerButton(
                         prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
                         if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,
@@ -593,7 +593,7 @@ fun WaitingRow(
                     }
                     else -> prompt.options.forEachIndexed { i, _ ->
                         // A permanent allow carries the fingerprint, as it asks for one first.
-                        val always = prompt.requiresAlwaysAllowGuard(i)
+                        val always = prompt.role(i) == OptionRole.Always
                         AnswerButton(
                             prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
                             if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,

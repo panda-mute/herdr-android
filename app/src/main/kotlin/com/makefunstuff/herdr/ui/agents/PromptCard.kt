@@ -234,13 +234,13 @@ private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolea
                     val number = p.options[i].number
                     val content: @Composable RowScope.() -> Unit = {
                         if (number != null) Text("$number.", style = MaterialTheme.typography.labelMedium)
-                        if (p.requiresAlwaysAllowGuard(i) && alwaysGuarded) Icon(HerdrIcons.FingerprintPattern, null, Modifier.size(16.dp))
+                        if (role == OptionRole.Always && alwaysGuarded) Icon(HerdrIcons.FingerprintPattern, null, Modifier.size(16.dp))
                         Label(label)
                     }
                     val click = { onPress(if (role == OptionRole.TellInstead) PromptPress.Tell(i) else PromptPress.Option(i)) }
                     if (i == p.approveIndex) PrimaryButton(click, Modifier.weight(1f), !answering, Tight, content)
                     else SecondaryButton(click, Modifier.weight(1f).semantics {
-                        if (p.requiresAlwaysAllowGuard(i) && alwaysGuarded) stateDescription = "Asks for your fingerprint"
+                        if (role == OptionRole.Always && alwaysGuarded) stateDescription = "Asks for your fingerprint"
                     }, !answering, Tight, content)
                 }
             }

@@ -179,7 +179,7 @@ object Alerts {
         fun choose(i: Int, label: String) = AlertAction(
             AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
             // A permanent "don't ask again" changes what the agent may do for good.
-            guard = if (prompt.requiresAlwaysAllowGuard(i)) Guarded.AlwaysAllow.key else "",
+            guard = if (prompt.role(i) == OptionRole.Always) Guarded.AlwaysAllow.key else "",
         )
         // A multiple choice or a form of several questions is answered in the chat.
         if (prompt.multiSelect || prompt.steps.isNotEmpty()) return emptyList()
