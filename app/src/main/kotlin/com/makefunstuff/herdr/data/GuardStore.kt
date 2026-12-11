@@ -54,6 +54,10 @@ class GuardStore(private val file: File, val unlock: Unlock) {
     @Volatile private var leftAt = -1L
     /** A prompt is up: Android's PIN screen takes the app off the screen, which is no leaving. */
     private val asking = AtomicInteger()
+    /** True while a biometric or PIN prompt is on screen. */
+    val isAsking: Boolean get() = asking.get() > 0
+    /** Called when the last in-flight biometric or PIN prompt ends. */
+    @Volatile var onAskFinished: (() -> Unit)? = null
 
     @Synchronized
     fun change(f: (GuardState) -> GuardState) {
@@ -75,7 +79,7 @@ class GuardStore(private val file: File, val unlock: Unlock) {
         return try {
             unlock.ask(title, subtitle)
         } finally {
-            asking.decrementAndGet()
+            if (asking.decrementAndGet() == 0) onAskFinished?.invoke()
         }
     }
 

@@ -27,9 +27,9 @@ object AgySettings {
         return "/model $id"
     }
 
-    /** Only explicit CLI menus, never an ordinary `> prompt` or model output. */
+    /** Only explicit CLI menus, never an ordinary `> prompt`, quota viewer or model output. */
     fun prompt(screen: String): BlockedPrompt? {
-        if (screen.lineSequence().any { it.trim() in setOf("Settings", "Switch Model") } || modes(screen) != null) return null
+        if (screen.lineSequence().any { it.trim().removePrefix("└").trim() in setOf("Settings", "Switch Model", "Models & Quota") } || modes(screen) != null) return null
         val menu = BlockedPrompt.parse(screen) ?: return null
         return menu.takeIf {
             it.options.size >= 2 && screen.contains(Regex("(?i)(↑/↓|↑↓).*?(navigate|select)|enter (confirm|save|select)|esc.*(reject|cancel)"))

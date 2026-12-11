@@ -46,7 +46,7 @@ object TranscriptFollower {
         if [ "${'$'}kind" = path ]; then
           f="${'$'}value"
           case "${'$'}f" in "~/"*) f="${'$'}HOME/${'$'}{f#\~/}" ;; esac
-        elif [ "${'$'}kind" = pane ] && [ "${'$'}agent" = agy ]; then
+        elif [ "${'$'}kind" = pane ] && case "${'$'}agent" in agy|antigravity|antigravity-cli|antigravity_cli) true ;; *) false ;; esac; then
           for proc in /proc/[0-9]*; do
             [ "${'$'}(cat "${'$'}proc/comm" 2>/dev/null)" = agy ] || continue
             tr '\000' '\n' < "${'$'}proc/environ" 2>/dev/null | grep -Fx "HERDR_PANE_ID=${'$'}value" >/dev/null || continue

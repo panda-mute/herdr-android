@@ -15,6 +15,7 @@ class AgyTranscript : Transcript() {
         obj.str("model")?.let { model(it) }
         when (obj.str("type")) {
             "USER_INPUT" -> {
+                pending = emptyList()
                 val text = userText(content)
                 if (text.isNotBlank() && obj.str("source") == "USER_EXPLICIT") put(ChatItem.User(key, text))
             }
@@ -28,13 +29,13 @@ class AgyTranscript : Transcript() {
                     val name = call.str("name") ?: return@mapIndexedNotNull null
                     val args = call.obj("args") ?: JsonObject(emptyMap())
                     val toolId = "$key/tool/$i"
-                    val summary = listOf("toolSummary", "CommandLine", "TargetFile", "AbsolutePath", "SearchPath", "Query")
+                    val summary = listOf("toolSummary", "CommandLine", "Path", "TargetFile", "AbsolutePath", "SearchPath", "Query", "query")
                         .firstNotNullOfOrNull { args.str(it)?.let(::unquote) } ?: name
                     // DONE describes the planner step, not execution of its proposed calls.
                     put(ChatItem.Tool(toolId, name, summary, input = args.toString()))
                     toolId
                 }
-                if (calls.isNotEmpty()) pending = calls
+                pending = calls
             }
             "GENERIC" -> {
                 // The public log has no call id. Only associate an unambiguous single call.

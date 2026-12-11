@@ -60,18 +60,30 @@ class HerdrApp : Application() {
         Security.insertProviderAt(BouncyCastleProvider(), 1)
 
         container = AppContainer(this)
+        val processStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+        container.guard.onAskFinished = {
+            if (!processStarted.get()) {
+                container.scope.launch {
+                    delay(1_500)
+                    if (!processStarted.get() && !container.guard.isAsking) container.hosts.setForeground(false)
+                }
+            }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                processStarted.set(true)
                 container.guard.started()
                 container.hosts.setForeground(true)
             }
             override fun onStop(owner: LifecycleOwner) {
+                processStarted.set(false)
                 // The app lock counts the time away from here.
                 container.guard.stopped()
                 // What the screens showed was seen; the next look while closed reports only what is new.
                 container.alertWork.leaving()
                 container.briefWork.leaving()
-                container.hosts.setForeground(false)
+                // Keep SSH sessions alive while Android's biometric/PIN prompt is over the app.
+                if (!container.guard.isAsking) container.hosts.setForeground(false)
                 Wakes.plan(this@HerdrApp)
             }
         })

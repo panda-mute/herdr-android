@@ -164,7 +164,8 @@ class HomeTest {
         val shown = BlockedPrompt.parse(menu)!!.details
         val fake = Screen("blocked", menu)
         AgentInput.choose(ClassicAgentPort(HerdrApi(fake)), "w1:p1", "Do you want to proceed?", 2, "No, and tell Claude what to do differently", shown)
-        assertTrue(fake.keys.single().contains("down") && fake.keys.single().contains("enter"), fake.keys.toString())
+        assertEquals(3, fake.keys.size, fake.keys.toString())
+        assertTrue(fake.keys[0].contains("down") && fake.keys[1].contains("down") && fake.keys[2].contains("enter"), fake.keys.toString())
 
         // Another question by now: nothing is pressed.
         val changed = Screen("blocked", menu.replace("Do you want to proceed?", "Do you want to delete the table?"))

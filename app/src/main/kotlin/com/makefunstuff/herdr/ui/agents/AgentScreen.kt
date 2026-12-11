@@ -268,7 +268,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // An agent whose model can be switched from here gets the pill before its first answer says which.
     val pill = remember(agent?.tokens, state.use, kind) {
         ModelPill.of(agent?.tokens.orEmpty(), state.use)
-            ?: ModelPill("Model", null, null).takeIf { com.makefunstuff.herdr.core.chat.AgentSettings.canSwitch(kind) && !onCore }
+            ?: ModelPill("Model", null, null).takeIf { com.makefunstuff.herdr.core.chat.AgentSettings.canSwitch(kind) && (!onCore || com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)) }
     }
     // Its folder, for `@` files; its own `/` commands. Read over SSH the first time each is asked for.
     val cwd = (agent?.cwd ?: pane?.foregroundCwd ?: pane?.cwd)?.ifBlank { null }
@@ -754,8 +754,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             onActivity = if (inBubble || onCore) null else ({ menu = false; nav.navigate(Routes.activity(machineId, pane = paneId)) }),
         )
     }
-    var agyModes by remember { mutableStateOf<com.makefunstuff.herdr.core.chat.BlockedPrompt?>(null) }
-    var agyModelPicker by remember { mutableStateOf(false) }
+    var agyModes by remember(paneId) { mutableStateOf<com.makefunstuff.herdr.core.chat.BlockedPrompt?>(null) }
+    var agyModelPicker by remember(paneId) { mutableStateOf(false) }
     var usageOpen by remember(paneId) { mutableStateOf(false) }
     var agyUsage by remember(paneId) { mutableStateOf<String?>(null) }
     var usageProblem by remember(paneId) { mutableStateOf<String?>(null) }
@@ -785,7 +785,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             finally { usageBusy = false }
         }
     }
-    var agyBusy by remember { mutableStateOf(false) }
+    var agyBusy by remember(paneId) { mutableStateOf(false) }
     fun agyAction(action: suspend () -> Unit) {
         if (agyBusy) return
         agyBusy = true
@@ -874,7 +874,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 refreshUsage()
             },
             onDismiss = { modelSheet = false },
-            onSwitch = if (com.makefunstuff.herdr.core.chat.AgentSettings.canSwitch(kind) && !onCore) ({ command ->
+            onSwitch = if (com.makefunstuff.herdr.core.chat.AgentSettings.canSwitch(kind) && (!onCore || agy)) ({ command ->
                 modelSheet = false
                 scope.launch {
                     runCatching { session.awaitAgent(paneId).type(paneId, command) }

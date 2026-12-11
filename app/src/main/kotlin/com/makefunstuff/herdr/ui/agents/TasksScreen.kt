@@ -199,7 +199,7 @@ fun TasksScreen(
 
     /** An answer from the card; a permanent "always allow" asks for the fingerprint first, as on the chat's card and the notification. */
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
-        if (prompt.role(index) == OptionRole.Always) {
+        if (prompt.requiresAlwaysAllowGuard(index)) {
             guard.run(Guarded.AlwaysAllow, "${prompt.shortLabel(index)}?", prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question) { press(q, prompt, index) }
         } else press(q, prompt, index)
     }

@@ -60,13 +60,18 @@ class GuardStoreTest {
         GuardStore(f, FakeUnlock()).change { it.copy(appLock = true, lockAfter = 0) }
         val unlock = FakeUnlock().apply { gate = CompletableDeferred() }
         val store = GuardStore(f, unlock)
+        var finished = 0
+        store.onAskFinished = { finished++ }
         val opening = async { store.open() }
         while (unlock.asked == 0) yield()
+        assertTrue(store.isAsking)
         // Android's PIN screen takes the app off the screen while the prompt is up.
         store.stopped(now = 5_000)
         store.started(now = 9_000)
         unlock.gate!!.complete(Unit)
         assertTrue(opening.await())
+        assertFalse(store.isAsking)
+        assertEquals(1, finished)
         assertFalse(store.locked.value)
     }
 

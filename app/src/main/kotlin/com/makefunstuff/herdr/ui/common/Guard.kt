@@ -49,13 +49,14 @@ import kotlinx.coroutines.launch
  */
 class Guard internal constructor(private val store: GuardStore, private val scope: CoroutineScope) {
     internal var confirming by mutableStateOf<Confirming?>(null)
+    private var inFlight = false
 
     internal class Confirming(val title: String, val detail: String?, val block: () -> Unit)
 
     fun run(action: Guarded, title: String, detail: String? = null, block: () -> Unit) {
         when {
             !store.wants(action) -> block()
-            store.unlock.canAsk() -> scope.launch { if (store.ask(title, detail)) block() }
+            store.unlock.canAsk() -> launchAsk(title, detail, block)
             action.confirmed -> block()
             else -> confirming = Confirming(title, detail, block)
         }
@@ -64,7 +65,20 @@ class Guard internal constructor(private val store: GuardStore, private val scop
     /** Asks for the fingerprint before turning a protection off, so the open app alone can't. */
     fun check(title: String, block: () -> Unit) {
         if (!store.unlock.canAsk()) return block()
-        scope.launch { if (store.ask(title, null)) block() }
+        launchAsk(title, null, block)
+    }
+
+    private fun launchAsk(title: String, detail: String?, block: () -> Unit) {
+        if (inFlight) return
+        inFlight = true
+        scope.launch {
+            val ok = try {
+                store.ask(title, detail)
+            } finally {
+                inFlight = false
+            }
+            if (ok) block()
+        }
     }
 }
 

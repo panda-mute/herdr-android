@@ -29,6 +29,22 @@ class AgyTest {
         t.feed(lines()[2].replace("code 0", "code 1"))
         assertEquals(ToolState.Failed, t.items().filterIsInstance<ChatItem.Tool>().single().state)
     }
+    @Test fun pathSummariesAndTurnBoundariesAreAccurate() {
+        val t = AgyTranscript()
+        val act = com.makefunstuff.herdr.core.activity.AgyActivity()
+        t.activity = act
+        t.feed("""{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-12-10T10:00:00Z","content":"Read and edit"}""")
+        t.feed("""{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-10T10:00:01Z","tool_calls":[{"name":"read_file","args":{"Path":"/tmp/a.kt"}},{"name":"edit_file","args":{"Path":"/tmp/b.kt"}}]}""")
+        t.feed("""{"step_index":2,"type":"USER_INPUT","source":"USER_EXPLICIT","created_at":"2026-12-10T10:00:02Z","content":"Next turn"}""")
+        t.feed("""{"step_index":3,"type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:00:03Z","content":"Standalone notice"}""")
+        val tools = t.items().filterIsInstance<ChatItem.Tool>()
+        assertEquals(listOf("/tmp/a.kt", "/tmp/b.kt"), tools.map { it.summary })
+        assertTrue(tools.all { it.state == ToolState.Running })
+        assertEquals(listOf("Standalone notice"), t.items().filterIsInstance<ChatItem.Notice>().map { it.text })
+        val firstTurn = ChatTurns.of(t.items(), act.turns()).first()
+        assertEquals(1, firstTurn.counts.reads)
+        assertEquals(1, firstTurn.counts.edits)
+    }
     @Test fun resolvesClassicPaneUsingOnlyItsOwnProcessLog() {
         if (!java.io.File("/proc/self/comm").exists()) return
         val home = Files.createTempDirectory("agy-pane").toFile()

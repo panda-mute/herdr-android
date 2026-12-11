@@ -32,8 +32,8 @@ class AgyActivity(prefix: String = "") : ActivityLog(prefix) {
     }
     private fun kind(name: String) = when (name) {
         "run_command", "command_status" -> StepKind.Command
-        "view_file", "view_file_outline", "grep_search", "find_by_name", "list_dir" -> StepKind.Read
-        "write_to_file", "replace_file_content", "multi_replace_file_content" -> StepKind.Edit
+        "read_file", "view_file", "view_file_outline", "grep_search", "find_by_name", "list_dir" -> StepKind.Read
+        "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content" -> StepKind.Edit
         "search_web", "read_url_content" -> StepKind.Web
         else -> StepKind.Tool
     }

@@ -33,8 +33,26 @@ object AgentInput {
      */
     suspend fun choose(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, named: Boolean) {
         val now = current(api, paneId, asked)
-        keys(api, paneId, now.keysFor(index), named)
+        pressChoice(api, paneId, now.keysFor(index), named)
     }
+
+    /**
+     * Sends a menu choice's keys one step at a time when navigation moves precede Enter: Ink/React
+     * TUIs such as agy can drop or race arrow+Enter that arrive in the same PTY write.
+     */
+    private suspend fun pressChoice(api: AgentPort, paneId: String, sequence: List<String>, named: Boolean) {
+        if (sequence.size <= 1) {
+            keys(api, paneId, sequence, named)
+            return
+        }
+        sequence.forEachIndexed { i, key ->
+            if (i > 0) delay(if (key == "enter") ENTER_AFTER_MOVE_MS else MOVE_STEP_MS)
+            keys(api, paneId, listOf(key), named)
+        }
+    }
+
+    private const val MOVE_STEP_MS = 60L
+    private const val ENTER_AFTER_MOVE_MS = 120L
 
     /** Ticks exactly [wanted] of a multiple choice and sends it, on the same question as [asked]. */
     suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) {
@@ -86,6 +104,6 @@ object AgentInput {
         if (prompt == null || prompt.question != question || prompt.details != details || prompt.options.getOrNull(index)?.label != label) {
             throw IOException("The question changed. Open the chat to answer it.")
         }
-        keys(api, paneId, prompt.keysFor(index), named = true)
+        pressChoice(api, paneId, prompt.keysFor(index), named = true)
     }
 }

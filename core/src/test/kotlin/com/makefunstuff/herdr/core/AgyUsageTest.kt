@@ -28,5 +28,7 @@ CLAUDE AND GPT MODELS
     @Test fun unknownAndInvalidQuotaDoNotInventAvailability() {
         assertTrue(AgyUsage.parse("Loading quota…").isEmpty())
         assertTrue(AgyUsage.parse("Weekly Limit Remaining\n1000%").isEmpty())
+        val lower = AgyUsage.parse("GEMINI MODELS\nWeekly limit remaining\n50%\n")
+        assertEquals("Weekly limit", lower.single().name)
     }
 }

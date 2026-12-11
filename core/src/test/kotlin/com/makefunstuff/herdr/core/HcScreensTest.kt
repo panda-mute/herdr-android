@@ -118,8 +118,8 @@ class HcScreensTest {
         val port = HcAgentPort(HcClient(core))
         assertEquals(AgentStatus.Blocked, port.status("hc:t2"))
         AgentInput.choose(port, "hc:t2", shown.question, 2, shown.options[2].label, shown.details)
-        val keys = core.calls.last { it.first == "terminal.keys" }.second["keys"].toString()
-        assertEquals("""["down","down","enter"]""", keys)
+        val keys = core.calls.filter { it.first == "terminal.keys" }.map { it.second["keys"].toString() }
+        assertEquals(listOf("""["down"]""", """["down"]""", """["enter"]"""), keys)
 
         // Another question by now: nothing is pressed.
         screen = menu.replace("Do you want to proceed?", "Do you want to delete the table?")

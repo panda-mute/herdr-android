@@ -46,6 +46,37 @@ esc to cancel                           Gemini 4 Neon · high
         assertEquals(true, p.requiresAlwaysAllowGuard(2))
         assertEquals("Yes, for this conversation", p.shortLabel(1))
     }
+    @Test fun choosingAgyApprovalStepsNavigationKeysBeforeEnter() = kotlinx.coroutines.runBlocking {
+        val screen = """
+            Run this command?
+            Requesting permission for:
+            python3 - <<'EOF'
+
+            > 1. Yes, run command
+              2. Always allow in this conversation
+              3. Always allow for commands matching this pattern
+              4. No, cancel
+
+              ↑/↓ Navigate · enter select · esc cancel
+        """.trimIndent()
+        val p = assertNotNull(AgySettings.prompt(screen))
+        val sent = mutableListOf<List<String>>()
+        val port = object : AgentPort {
+            override suspend fun read(paneId: String, lines: Int, visible: Boolean, ansi: Boolean) = screen
+            override suspend fun status(paneId: String) = com.makefunstuff.herdr.core.api.AgentStatus.Blocked
+            override suspend fun keys(paneId: String, keys: List<String>, named: Boolean) { sent += keys }
+            override suspend fun type(paneId: String, text: String) {}
+            override suspend fun prompt(paneId: String, text: String) = true
+        }
+        AgentInput.choose(port, "p1", p, 0, named = true)
+        assertEquals(listOf(listOf("enter")), sent)
+        sent.clear()
+        AgentInput.choose(port, "p1", p, 1, named = true)
+        assertEquals(listOf(listOf("down"), listOf("enter")), sent)
+        sent.clear()
+        AgentInput.choose(port, "p1", p, 2, named = true)
+        assertEquals(listOf(listOf("down"), listOf("down"), listOf("enter")), sent)
+    }
     @Test fun readsAvailableModesWithoutInventingAuto() {
         val screen = """
 Settings
@@ -65,6 +96,8 @@ Keyboard: ↑/↓ Navigate  enter Save  esc Cancel
         val screen = "Switch Model\n\n> Gemini 4 Neon (current)\n  Claude Sonnet 5.5\n\nKeyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back"
         assertNull(AgySettings.prompt(screen))
         assertEquals(listOf("down", "enter"), BlockedPrompt.parse(screen)!!.keysFor(1))
+        val usage = "└ Models & Quota\n> GEMINI MODELS\n  Weekly Limit Remaining\n↑/↓ Scroll · esc Close"
+        assertNull(AgySettings.prompt(usage))
     }
     @Test fun requestCountsDoNotInventContextWindowOrAccumulateReplays() {
         val t = AgyTranscript()

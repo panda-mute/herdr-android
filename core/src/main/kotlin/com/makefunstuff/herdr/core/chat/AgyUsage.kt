@@ -12,7 +12,7 @@ object AgyUsage {
             val line = raw.trim()
             when {
                 line.endsWith("MODELS") && line == line.uppercase() -> { group = line; name = null; current = null }
-                line.endsWith("Limit Remaining", true) -> { name = line.removeSuffix(" Remaining"); current = null }
+                line.endsWith("Limit Remaining", true) -> { name = line.replace(Regex("\\s+remaining$", RegexOption.IGNORE_CASE), ""); current = null }
                 name != null && Regex("([0-9]+(?:\\.[0-9]+)?)%").containsMatchIn(line) -> {
                     val percent = Regex("([0-9]+(?:\\.[0-9]+)?)%").find(line)!!.groupValues[1].toDouble()
                     if (percent in 0.0..100.0) {
