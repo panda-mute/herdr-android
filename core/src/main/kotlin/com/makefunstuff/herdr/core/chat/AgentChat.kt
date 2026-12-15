@@ -159,6 +159,23 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
         }
     }
 
+    /** Re-reads the visible screen right away so the prompt card updates immediately after an answer. */
+    suspend fun refreshPrompt() {
+        val agy = AgySettings.supports(agent()?.agent)
+        val visible = try {
+            host.awaitAgent(paneId, 5_000).read(paneId, lines = 80, visible = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return
+        }
+        _state.update { s ->
+            s.copy(
+                prompt = (if (agy) AgySettings.prompt(visible) else BlockedPrompt.parse(visible))?.let { AskedQuestions.fill(it, s.items) },
+            )
+        }
+    }
+
     private suspend fun followTranscript() {
         host.state
             .map { s -> s.view?.agents?.firstOrNull { it.paneId == paneId }?.let { it.agent to (it.agentSession ?: if (AgySettings.supports(it.agent)) AgentSessionRef("agy", "pane", paneId) else null) } }

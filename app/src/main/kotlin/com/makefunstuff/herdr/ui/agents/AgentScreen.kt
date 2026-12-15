@@ -336,7 +336,17 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // A light confirmation under the thumb.
         view.confirmTap()
         scope.launch {
-            runCatching { block(session.awaitAgent(paneId)) }.onFailure { context.toast(it.message ?: "Couldn't answer") }
+            runCatching { block(session.awaitAgent(paneId)) }
+                .onSuccess {
+                    // Let the CLI apply the keypress, then refresh the card before re-enabling buttons
+                    // so queued approvals (such as agy's parallel edits) never look stuck on the old prompt.
+                    delay(250)
+                    chat.refreshPrompt()
+                }
+                .onFailure {
+                    chat.refreshPrompt()
+                    context.toast(it.message ?: "Couldn't answer")
+                }
             answering = false
             session.refresh()
         }
@@ -344,7 +354,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
 
     fun press(p: PromptPress) {
         val asked = prompt
-        val named = agent != null
+        // agy is driven through the pane's PTY directly (same as AgySettings), skipping the failing agent.send_keys RPC.
+        val named = agent != null && !com.makefunstuff.herdr.core.chat.AgySettings.supports(agent.agent)
         when (p) {
             is PromptPress.Option -> {
                 if (asked == null) return
