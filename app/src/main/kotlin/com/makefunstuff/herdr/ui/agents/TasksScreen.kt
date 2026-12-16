@@ -184,7 +184,8 @@ fun TasksScreen(
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
-                AgentInput.choose(session.awaitAgent(q.agent.agent.paneId, 10_000), q.agent.agent.paneId, prompt.question, index, label, prompt.details)
+                val named = !com.makefunstuff.herdr.core.chat.AgySettings.supports(q.agent.agent.agent)
+                AgentInput.choose(session.awaitAgent(q.agent.agent.paneId, 10_000), q.agent.agent.paneId, prompt.question, index, label, prompt.details, named = named)
                 session.refresh()
             }
                 .onSuccess {
@@ -212,7 +213,8 @@ fun TasksScreen(
                 val session = container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")
                 when (r) {
                     is Reply.ToAgent -> {
-                        AgentInput.send(session.awaitAgent(r.item.agent.agent.paneId, 10_000), r.item.agent.agent.paneId, text, named = true, blocked = true)
+                        val named = !com.makefunstuff.herdr.core.chat.AgySettings.supports(r.item.agent.agent.agent)
+                        AgentInput.send(session.awaitAgent(r.item.agent.agent.paneId, 10_000), r.item.agent.agent.paneId, text, named = named, blocked = true)
                         session.refresh()
                         "Sent: $text"
                     }

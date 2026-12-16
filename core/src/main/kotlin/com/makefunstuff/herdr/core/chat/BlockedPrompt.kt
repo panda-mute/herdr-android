@@ -111,13 +111,25 @@ data class BlockedPrompt(
     /**
      * Whether this is the same question about the same thing, with the same choices: what a press checks
      * before it presses. Claude asks "Do you want to proceed?" with the same options for every command, so
-     * the lines that say what it would do ([details]: the command, the file) count too.
+     * the lines that say what it would do ([details]: the command, the file) count too. Compares modulo
+     * soft-wrap whitespace so terminal width jitter or line reflow does not falsely reject the same prompt.
      */
-    fun same(other: BlockedPrompt?): Boolean =
-        other != null && other.question == question && other.details == details &&
-            other.options.map { it.label } == options.map { it.label } && other.multiSelect == multiSelect
+    fun same(other: BlockedPrompt?): Boolean = diffReason(other) == null
+
+    /** Why [other] does not match this prompt, or null when they are the same question. */
+    fun diffReason(other: BlockedPrompt?): String? = when {
+        other == null -> "menu gone"
+        normText(other.question) != normText(question) -> "title"
+        compactLines(other.details) != compactLines(details) -> "details"
+        other.options.map { compactText(it.label) } != options.map { compactText(it.label) } -> "options"
+        other.multiSelect != multiSelect -> "mode"
+        else -> null
+    }
 
     companion object {
+        internal fun normText(s: String): String = s.replace(Regex("\\s+"), " ").trim()
+        internal fun compactText(s: String): String = s.replace(Regex("\\s+"), "")
+        internal fun compactLines(lines: List<String>): String = compactText(lines.joinToString(""))
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
         private val ALWAYS = Regex("don'?t ask again|\\balways\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
@@ -142,6 +154,7 @@ data class BlockedPrompt(
         private val HARD_RULE = Regex("^[─━═▔▁]{6,}$")
         private val SOFT_RULE = Regex("^[╌┄┈╍┅┉\\-–—·.]{6,}$")
         private val BOX_EDGE = Regex("^[╭╮╰╯│┃]")
+        private val MENU_FOOTER = Regex("(?i)(↑/↓|↑↓)\\s*(navigate|select|move)|enter\\s+(to\\s+)?(confirm|save|select|submit)|esc(ape)?\\s+(to\\s+)?(reject|cancel|close)")
         /** Claude's advice inside its prompt ("Tip: auto mode handles these prompts for you…"): not about this request. */
         private val TIP = Regex("^Tip: ")
 
@@ -156,19 +169,51 @@ data class BlockedPrompt(
             val numbered = NUMBERED.matches(match.groupValues[2])
 
             fun indent(line: String) = line.length - line.trimStart().length
+            fun optionNumber(i: Int): Int? = when {
+                i == cursorAt -> NUMBERED.matchEntire(match.groupValues[2])?.groupValues?.get(1)?.toInt()
+                lines[i].isBlank() || indent(lines[i]) != textCol -> null
+                else -> NUMBERED.matchEntire(lines[i].trim())?.groupValues?.get(1)?.toInt()
+            }
             fun isOption(i: Int): Boolean {
                 val line = lines[i]
                 if (i == cursorAt) return true
                 if (line.isBlank() || indent(line) != textCol) return false
                 return !numbered || NUMBERED.matches(line.trim())
             }
-            fun isContinuation(i: Int) = lines[i].isNotBlank() && indent(lines[i]) > textCol
+            fun isWrapCandidate(i: Int): Boolean {
+                val line = lines[i]
+                if (!numbered || line.isBlank() || indent(line) > textCol) return false
+                val t = line.trim()
+                return !HARD_RULE.matches(t) && !SOFT_RULE.matches(t) && !BOX_EDGE.containsMatchIn(t) &&
+                    !CURSOR.matches(line) && !NUMBERED.matches(t) && !MENU_FOOTER.containsMatchIn(t)
+            }
+            fun hasOptionAfter(i: Int): Boolean {
+                var j = i + 1
+                while (j < lines.size && isWrapCandidate(j)) j++
+                return j < lines.size && isOption(j)
+            }
+            fun hasOptionBefore(i: Int): Boolean {
+                var j = i - 1
+                while (j >= 0 && isWrapCandidate(j)) j--
+                return j >= 0 && isOption(j)
+            }
+            // Ink/React TUIs (e.g. agy) soft-wrap long numbered options to column 0 on narrow terminals.
+            fun isContinuationDown(i: Int): Boolean {
+                if (lines[i].isBlank()) return false
+                if (indent(lines[i]) > textCol) return true
+                return isWrapCandidate(i) && (hasOptionAfter(i) || (i > 0 && lines[i - 1].length >= width - 12))
+            }
+            fun isContinuationUp(i: Int): Boolean {
+                if (lines[i].isBlank()) return false
+                if (indent(lines[i]) > textCol) return true
+                return isWrapCandidate(i) && hasOptionBefore(i)
+            }
 
             var start = cursorAt
-            while (start > 0 && (isOption(start - 1) || isContinuation(start - 1))) start--
+            while (start > 0 && !(numbered && optionNumber(start) == 1) && (isOption(start - 1) || isContinuationUp(start - 1))) start--
             while (start < cursorAt && !isOption(start)) start++
             var end = cursorAt
-            while (end + 1 < lines.size && (isOption(end + 1) || isContinuation(end + 1))) end++
+            while (end + 1 < lines.size && (isOption(end + 1) || isContinuationDown(end + 1))) end++
 
             val options = mutableListOf<PromptOption>()
             var selected = 0
@@ -184,9 +229,10 @@ data class BlockedPrompt(
                     // space when it was cut mid-word); after a short line, the text describes the option.
                     val last = options.removeAt(options.size - 1)
                     val joiner = if (previous.length >= width) "" else " "
+                    val wrappedToLeft = indent(lines[i]) <= textCol
                     options += when {
                         last.description != null -> last.copy(description = last.description + (if (previous.length >= width - 12) joiner else " ") + raw)
-                        previous.length >= width - 12 -> last.copy(label = last.label + joiner + raw)
+                        wrappedToLeft || previous.length >= width - 12 -> last.copy(label = last.label + joiner + raw)
                         else -> last.copy(description = raw)
                     }
                 }

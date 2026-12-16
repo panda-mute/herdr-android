@@ -53,6 +53,8 @@ object AgentInput {
 
     private const val MOVE_STEP_MS = 60L
     private const val ENTER_AFTER_MOVE_MS = 120L
+    private const val READ_ATTEMPTS = 3
+    private const val READ_RETRY_MS = 150L
 
     /** Ticks exactly [wanted] of a multiple choice and sends it, on the same question as [asked]. */
     suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) {
@@ -84,26 +86,52 @@ object AgentInput {
     }
 
     private suspend fun current(api: AgentPort, paneId: String, asked: BlockedPrompt): BlockedPrompt {
-        val now = promptNow(api, paneId)
-        if (now == null || !asked.same(now)) throw Changed()
-        return now
+        var last: BlockedPrompt? = null
+        repeat(READ_ATTEMPTS) { attempt ->
+            if (attempt > 0) delay(READ_RETRY_MS)
+            val now = promptNow(api, paneId)
+            last = now
+            if (now != null && asked.same(now)) return now
+        }
+        throw Changed(asked.diffReason(last))
     }
 
     /** The question on screen is not the one answered any more. */
-    class Changed : IOException("The question changed. Look at it again and answer.")
+    class Changed(reason: String? = null) : IOException(
+        if (reason.isNullOrBlank()) "The question changed. Look at it again and answer."
+        else "The question changed ($reason). Look at it again and answer.",
+    )
 
     /**
      * Picks option [index] ([label]) of [question], the one the person was shown: only while the
      * agent still waits and its screen, read again now, asks that same question with that option
      * there. A notification's button and a card's Yes and No both answer through this.
      */
-    suspend fun choose(api: AgentPort, paneId: String, question: String, index: Int, label: String, details: List<String>) {
-        if (api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
-        val prompt = promptNow(api, paneId)
-        // The same question can ask about another command: what it shows of it ([details]) must match too.
-        if (prompt == null || prompt.question != question || prompt.details != details || prompt.options.getOrNull(index)?.label != label) {
-            throw IOException("The question changed. Open the chat to answer it.")
+    suspend fun choose(
+        api: AgentPort,
+        paneId: String,
+        question: String,
+        index: Int,
+        label: String,
+        details: List<String>,
+        named: Boolean = true,
+    ) {
+        if (named && api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
+        var matched: BlockedPrompt? = null
+        for (attempt in 0 until READ_ATTEMPTS) {
+            if (attempt > 0) delay(READ_RETRY_MS)
+            val prompt = promptNow(api, paneId)
+            // The same question can ask about another command: what it shows of it ([details]) must match too.
+            if (prompt != null &&
+                BlockedPrompt.normText(prompt.question) == BlockedPrompt.normText(question) &&
+                BlockedPrompt.compactLines(prompt.details) == BlockedPrompt.compactLines(details) &&
+                prompt.options.getOrNull(index)?.label?.let(BlockedPrompt::compactText) == BlockedPrompt.compactText(label)
+            ) {
+                matched = prompt
+                break
+            }
         }
-        pressChoice(api, paneId, prompt.keysFor(index), named = true)
+        val prompt = matched ?: throw IOException("The question changed. Open the chat to answer it.")
+        pressChoice(api, paneId, prompt.keysFor(index), named = named)
     }
 }

@@ -93,4 +93,130 @@ Keyboard: ↑/↓ Navigate  enter Save  esc Cancel
         assertNull(t.use?.window)
         assertNull(t.use?.percent)
     }
+    @Test fun parsesNarrowTerminalWrappedAgyApprovalOptionsAndHint() {
+        val screen = """
+Command
+────────────────────────────────────────────────────
+Requesting permission for:
+  go vet ./... && go test -v ./... && make build
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for
+commands that start with 'go test -v ./...'
+  3. Yes, and always allow for commands that start
+with 'go test -v ./...' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand comm
+esc to cancel                  Gemini 4 Neon · high
+""".trimIndent()
+        val p = assertNotNull(AgySettings.prompt(screen))
+        assertEquals("Run this command?", p.question)
+        assertEquals(
+            listOf(
+                "Yes, run command",
+                "Yes, and always allow in this conversation for commands that start with 'go test -v ./...'",
+                "Yes, and always allow for commands that start with 'go test -v ./...' (Persist to settings.json)",
+                "No, cancel",
+            ),
+            p.options.map { it.label },
+        )
+        assertEquals(0, p.selected)
+        assertEquals(listOf("enter"), p.keysFor(0))
+        assertEquals(listOf("down", "down", "down", "enter"), p.keysFor(3))
+        assertTrue(p.hintKeys.any { it.key == "tab" && it.label == "Amend" })
+
+        // Cursor on option 3 after a col-0 wrapped option 2 must still recover options 1..4.
+        val onThree = screen
+            .replace("> 1. Yes, run command", "  1. Yes, run command")
+            .replace("  3. Yes, and always allow", "> 3. Yes, and always allow")
+        val p3 = assertNotNull(AgySettings.prompt(onThree))
+        assertEquals(p.options.map { it.label }, p3.options.map { it.label })
+        assertEquals(2, p3.selected)
+        assertEquals(listOf("up", "up", "enter"), p3.keysFor(0))
+    }
+    @Test fun choosingAgyCardOptionWorksWithoutServerBlockedStatus() = kotlinx.coroutines.runBlocking {
+        val screen = """
+Run this command?
+Requesting permission for:
+  cargo test
+
+> 1. Yes, run command
+  2. No, cancel
+
+  ↑/↓ Navigate · enter select · esc cancel
+""".trimIndent()
+        val p = assertNotNull(AgySettings.prompt(screen))
+        val sent = mutableListOf<Pair<List<String>, Boolean>>()
+        val port = object : AgentPort {
+            override suspend fun read(paneId: String, lines: Int, visible: Boolean, ansi: Boolean) = screen
+            override suspend fun status(paneId: String) = com.makefunstuff.herdr.core.api.AgentStatus.Working
+            override suspend fun keys(paneId: String, keys: List<String>, named: Boolean) { sent += keys to named }
+            override suspend fun type(paneId: String, text: String) {}
+            override suspend fun prompt(paneId: String, text: String) = true
+        }
+        AgentInput.choose(port, "p1", p.question, 0, p.options[0].label, p.details, named = false)
+        assertEquals(listOf(listOf("enter") to false), sent)
+    }
+    @Test fun sameToleratesLineWrapReflowAndRetriesTransientRepaint() = kotlinx.coroutines.runBlocking {
+        val wide = """
+Command
+────────────────────────────────────────────────────────────────────────
+Requesting permission for:
+  go vet ./... && go test -v ./... && make build
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'go test'
+  3. No, cancel
+
+  ↑/↓ Navigate · tab Amend · esc to cancel
+""".trimIndent()
+        val narrow = """
+Command
+────────────────────────────────────────────────────
+Requesting permission for:
+  go vet ./... && go test -v ./... &&
+make build
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for
+commands that start with 'go test'
+  3. No, cancel
+
+  ↑/↓ Navigate · tab Amend · esc to cancel
+""".trimIndent()
+        val asked = assertNotNull(AgySettings.prompt(wide))
+        val reflowed = assertNotNull(AgySettings.prompt(narrow))
+        assertTrue(asked.same(reflowed))
+
+        // First read catches a blank mid-repaint frame; second read returns the reflowed prompt and succeeds.
+        var reads = 0
+        val sent = mutableListOf<List<String>>()
+        val port = object : AgentPort {
+            override suspend fun read(paneId: String, lines: Int, visible: Boolean, ansi: Boolean) =
+                if (reads++ == 0) "Command\n" else narrow
+            override suspend fun status(paneId: String) = com.makefunstuff.herdr.core.api.AgentStatus.Blocked
+            override suspend fun keys(paneId: String, keys: List<String>, named: Boolean) { sent += keys }
+            override suspend fun type(paneId: String, text: String) {}
+            override suspend fun prompt(paneId: String, text: String) = true
+        }
+        AgentInput.choose(port, "p1", asked, 0, named = false)
+        assertEquals(2, reads)
+        assertEquals(listOf(listOf("enter")), sent)
+
+        // A genuinely different command still rejects with the exact mismatch reason.
+        val different = wide.replace("make build", "rm -rf /tmp/x")
+        val changedPort = object : AgentPort {
+            override suspend fun read(paneId: String, lines: Int, visible: Boolean, ansi: Boolean) = different
+            override suspend fun status(paneId: String) = com.makefunstuff.herdr.core.api.AgentStatus.Blocked
+            override suspend fun keys(paneId: String, keys: List<String>, named: Boolean) {}
+            override suspend fun type(paneId: String, text: String) {}
+            override suspend fun prompt(paneId: String, text: String) = true
+        }
+        val err = assertFailsWith<AgentInput.Changed> { AgentInput.choose(changedPort, "p1", asked, 0, named = false) }
+        assertTrue(err.message!!.contains("(details)"), "Expected details mismatch reason: ${err.message}")
+    }
 }

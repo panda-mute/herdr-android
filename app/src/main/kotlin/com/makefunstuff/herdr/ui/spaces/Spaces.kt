@@ -412,7 +412,7 @@ fun ChatTab(nav: NavController) {
                 }
             }
             slot.board != null && host.onShepherdr -> androidx.compose.runtime.key(slot.key) { CoordinatorScreen(nav, slot.machineId, slot.board.id) }
-            slot.lead != null -> androidx.compose.runtime.key(slot.key) { AgentScreen(nav, slot.machineId, slot.lead!!.paneId) }
+            slot.lead != null -> androidx.compose.runtime.key(slot.key, slot.lead!!.paneId) { AgentScreen(nav, slot.machineId, slot.lead!!.paneId) }
             else -> Column(Modifier.fillMaxSize()) {
                 HerdrTopBar(slot.name, subtitle = host.machine.label)
                 Box(Modifier.weight(1f)) {

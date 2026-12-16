@@ -117,14 +117,16 @@ class AlertWork(
     private suspend fun act(s: HostSession, alert: Alert, action: AlertAction, text: String): String = when (action.type) {
         AlertAction.Type.Choose -> {
             // Only press the option the notification showed, on the question it showed.
-            AgentInput.choose(s.awaitAgent(alert.paneId), alert.paneId, action.question, action.option, action.optionLabel, action.details)
+            val named = !com.makefunstuff.herdr.core.chat.AgySettings.supports(s.state.value.view?.agents?.firstOrNull { it.paneId == alert.paneId }?.agent)
+            AgentInput.choose(s.awaitAgent(alert.paneId), alert.paneId, action.question, action.option, action.optionLabel, action.details, named = named)
             s.refresh()
             "Answered: ${action.optionLabel}"
         }
         AlertAction.Type.ReplyAgent -> {
             val port = s.awaitAgent(alert.paneId)
             val status = port.status(alert.paneId) ?: throw IOException("That agent is gone.")
-            AgentInput.send(port, alert.paneId, text, named = true, blocked = status == AgentStatus.Blocked)
+            val named = !com.makefunstuff.herdr.core.chat.AgySettings.supports(s.state.value.view?.agents?.firstOrNull { it.paneId == alert.paneId }?.agent)
+            AgentInput.send(port, alert.paneId, text, named = named, blocked = status == AgentStatus.Blocked)
             s.refresh()
             "Sent: $text"
         }

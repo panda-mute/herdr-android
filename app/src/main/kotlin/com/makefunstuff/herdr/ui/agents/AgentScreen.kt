@@ -299,9 +299,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         onStopOrDispose { container.looked.mark(machineId, paneId, container.clock()) }
     }
 
+    // agy is driven through the pane's PTY directly (same as AgySettings), skipping the failing agent.send_keys RPC.
+    val namedAgent = agent != null && !com.makefunstuff.herdr.core.chat.AgySettings.supports(agent.agent)
+
     fun keys(k: List<String>) {
         scope.launch {
-            runCatching { AgentInput.keys(session.awaitAgent(paneId), paneId, k, named = agent != null) }.onFailure { context.toast(it.message ?: "Couldn't send keys") }
+            runCatching { AgentInput.keys(session.awaitAgent(paneId), paneId, k, named = namedAgent) }.onFailure { context.toast(it.message ?: "Couldn't send keys") }
             session.refresh()
         }
     }
@@ -354,8 +357,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
 
     fun press(p: PromptPress) {
         val asked = prompt
-        // agy is driven through the pane's PTY directly (same as AgySettings), skipping the failing agent.send_keys RPC.
-        val named = agent != null && !com.makefunstuff.herdr.core.chat.AgySettings.supports(agent.agent)
+        val named = namedAgent
         when (p) {
             is PromptPress.Option -> {
                 if (asked == null) return
@@ -416,9 +418,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             runCatching {
                 val api = session.awaitAgent(paneId)
                 when {
-                    tell != null -> AgentInput.refuseAndTell(api, paneId, tell.prompt, tell.index, text, named = agent != null)
-                    own != null -> AgentInput.typeAnswer(api, paneId, own, text, named = agent != null)
-                    else -> AgentInput.send(api, paneId, text, named = agent != null, blocked = blocked)
+                    tell != null -> AgentInput.refuseAndTell(api, paneId, tell.prompt, tell.index, text, named = namedAgent)
+                    own != null -> AgentInput.typeAnswer(api, paneId, own, text, named = namedAgent)
+                    else -> AgentInput.send(api, paneId, text, named = namedAgent, blocked = blocked)
                 }
             }.onSuccess {
                 telling = null
