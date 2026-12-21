@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -229,13 +230,21 @@ class TerminalStream(
         job = null
         if (p != null) {
             scope.launch(Dispatchers.IO) {
-                if (!observing) runCatching {
-                    p.stdin.write((FrameCodec.release() + "\n").toByteArray(Charsets.UTF_8))
-                    p.stdin.flush()
+                if (!observing) {
+                    runCatching {
+                        p.stdin.write((FrameCodec.release() + "\n").toByteArray(Charsets.UTF_8))
+                        p.stdin.flush()
+                        p.stdin.close()
+                    }
+                    delay(RELEASE_GRACE_MS)
                 }
                 withContext(Dispatchers.IO) { p.close() }
             }
         }
+    }
+
+    private companion object {
+        const val RELEASE_GRACE_MS = 150L
     }
 }
 

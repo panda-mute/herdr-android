@@ -341,10 +341,14 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         scope.launch {
             runCatching { block(session.awaitAgent(paneId)) }
                 .onSuccess {
-                    // Let the CLI apply the keypress, then refresh the card before re-enabling buttons
-                    // so queued approvals (such as agy's parallel edits) never look stuck on the old prompt.
-                    delay(250)
+                    // Let the CLI apply the keypress, then refresh at 200ms and again at 500ms
+                    // so queued approvals or slower Ink repaints never look stuck on the old prompt.
+                    delay(200)
                     chat.refreshPrompt()
+                    scope.launch {
+                        delay(300)
+                        chat.refreshPrompt()
+                    }
                 }
                 .onFailure {
                     chat.refreshPrompt()

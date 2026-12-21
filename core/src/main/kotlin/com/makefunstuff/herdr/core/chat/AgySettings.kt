@@ -10,6 +10,21 @@ import java.io.IOException
 object AgySettings {
     fun supports(kind: String?) = kind in setOf("agy", "antigravity", "antigravity-cli", "antigravity_cli")
     data class Model(val id: String, val name: String)
+    data class ModelGroup(
+        val name: String,
+        val baseId: String,
+        val defaultId: String,
+        val variants: Map<String, String>,
+    ) {
+        val efforts: List<String> get() = EFFORTS.filter { it in variants }
+        fun idFor(effort: String?): String =
+            effort?.trim()?.lowercase()?.let { variants[it] } ?: variants["high"] ?: defaultId
+    }
+
+    val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
+    private val ALL_EFFORTS = listOf("none") + EFFORTS
+    private val NAME_EFFORT = Regex("^(.*\\S)\\s*\\(([A-Za-z]+)\\)$")
+    private val ID_EFFORT = Regex("^(.+)-([a-z]+)$")
     private val ID = Regex("[A-Za-z0-9._:/@+-]{1,200}")
     val COMMAND = "sh -c " + HerdrCommands.quote("""
         for p in "${'$'}(command -v agy 2>/dev/null)" "${'$'}HOME/.local/bin/agy" /opt/homebrew/bin/agy /usr/local/bin/agy; do
@@ -22,9 +37,55 @@ object AgySettings {
         if (fields.size != 2 || !ID.matches(fields[0]) || fields[1].isBlank()) null
         else Model(fields[0], fields[1].trim())
     }.distinctBy { it.id }.toList()
+
+    fun stripEffort(id: String): String {
+        val m = ID_EFFORT.matchEntire(id.trim())
+        return if (m != null && m.groupValues[2] in ALL_EFFORTS) m.groupValues[1] else id.trim()
+    }
+
+    /** Groups flat `agy models` variants (e.g. `gemini-4-neon-high`, `gemini-4-neon-low`) by base model and effort. */
+    fun groupModels(models: List<Model>): List<ModelGroup> {
+        class Acc(val name: String, val baseId: String, val defaultId: String, val variants: LinkedHashMap<String, String> = linkedMapOf())
+        val groups = linkedMapOf<String, Acc>()
+        for (model in models) {
+            val nameMatch = NAME_EFFORT.matchEntire(model.name)
+            val nameEffort = nameMatch?.groupValues?.get(2)?.lowercase()?.takeIf { it in ALL_EFFORTS }
+            val idMatch = ID_EFFORT.matchEntire(model.id)
+            val idEffort = idMatch?.groupValues?.get(2)?.takeIf { it in ALL_EFFORTS }
+            val baseName = if (nameEffort != null) nameMatch!!.groupValues[1].trim() else model.name
+            val effort = nameEffort ?: idEffort
+            val key = baseName.lowercase()
+            val acc = groups.getOrPut(key) { Acc(baseName, stripEffort(model.id), model.id) }
+            if (effort != null) acc.variants.putIfAbsent(effort, model.id)
+        }
+        return groups.values.map { ModelGroup(it.name, it.baseId, it.defaultId, it.variants.toMap()) }
+    }
+
+    /** Matches the active model group and effort level from transcript metadata (`model` / `effort`). */
+    fun currentSelection(groups: List<ModelGroup>, modelId: String?, effort: String?): Pair<ModelGroup?, String?> {
+        val cleanModel = modelId?.trim()?.ifEmpty { null }
+        val resolvedEffort = effort?.trim()?.lowercase()?.takeIf { it in ALL_EFFORTS }
+            ?: cleanModel?.let { ID_EFFORT.matchEntire(it)?.groupValues?.get(2)?.takeIf { e -> e in ALL_EFFORTS } }
+        val stripped = cleanModel?.let(::stripEffort)
+        val group = if (cleanModel == null) null else groups.firstOrNull { g ->
+            g.variants.values.any { it.equals(cleanModel, ignoreCase = true) } ||
+                g.defaultId.equals(cleanModel, ignoreCase = true) ||
+                g.baseId.equals(cleanModel, ignoreCase = true) ||
+                g.name.equals(cleanModel, ignoreCase = true) ||
+                (stripped != null && g.baseId.equals(stripped, ignoreCase = true))
+        }
+        return group to resolvedEffort
+    }
+
     fun modelCommand(id: String): String {
         require(ID.matches(id))
         return "/model $id"
+    }
+
+    fun effortCommand(level: String): String {
+        val clean = level.trim().lowercase()
+        require(clean in ALL_EFFORTS)
+        return "/effort $clean"
     }
 
     /** Only explicit CLI menus, never an ordinary `> prompt`, quota viewer or model output. */

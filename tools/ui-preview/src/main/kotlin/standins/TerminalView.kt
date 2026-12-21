@@ -31,6 +31,7 @@ class TerminalView(context: Context) : View(context) {
     var onInput: (String) -> Unit = {}
     var onGridSize: (cols: Int, rows: Int) -> Unit = { _, _ -> }
     var onScroll: (lines: Int) -> Unit = {}
+    var scrollScale: Float = 1f
     var onLongPress: () -> Unit = {}
     var onCellTap: (CellPoint) -> Unit = {}
     var onCellLongPress: (CellPoint) -> Unit = {}

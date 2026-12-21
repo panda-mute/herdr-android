@@ -120,16 +120,47 @@ data class BlockedPrompt(
     fun diffReason(other: BlockedPrompt?): String? = when {
         other == null -> "menu gone"
         normText(other.question) != normText(question) -> "title"
-        compactLines(other.details) != compactLines(details) -> "details"
+        !sameDetails(details, other.details) -> "details"
         other.options.map { compactText(it.label) } != options.map { compactText(it.label) } -> "options"
         other.multiSelect != multiSelect -> "mode"
         else -> null
     }
 
     companion object {
+        private val HIDDEN_LINES = Regex("^(?:\\.{3}|…)\\s*\\(\\d+\\s+lines?\\s+hidden\\)$", RegexOption.IGNORE_CASE)
+        private val AGY_BANNER = Regex("^Antigravity CLI\\s{2,}\\S")
+
         internal fun normText(s: String): String = s.replace(Regex("\\s+"), " ").trim()
-        internal fun compactText(s: String): String = s.replace(Regex("\\s+"), "")
+        internal fun compactText(s: String): String = s.replace(Regex("[\\s│┃║]+"), "")
         internal fun compactLines(lines: List<String>): String = compactText(lines.joinToString(""))
+
+        private fun trimEllipsis(s: String): String = s.removeSuffix("...").removeSuffix("…")
+
+        private fun isTruncated(lines: List<String>): Boolean {
+            if (lines.any { HIDDEN_LINES.matches(it.trim()) }) return true
+            val last = lines.lastOrNull { it.isNotBlank() }?.trim() ?: return false
+            return last.endsWith("…") || last.endsWith("...")
+        }
+
+        /**
+         * Compares prompt details modulo soft-wrap whitespace, box borders, and truncation
+         * (e.g. `... (10 lines hidden)` or trailing ellipsis when a terminal resizes).
+         */
+        internal fun sameDetails(a: List<String>, b: List<String>): Boolean {
+            val cleanA = trimEllipsis(compactLines(a.filterNot { HIDDEN_LINES.matches(it.trim()) }))
+            val cleanB = trimEllipsis(compactLines(b.filterNot { HIDDEN_LINES.matches(it.trim()) }))
+            if (cleanA == cleanB) return true
+            if ((isTruncated(a) || isTruncated(b)) && cleanA.length >= 8 && cleanB.length >= 8) {
+                return cleanA.contains(cleanB) || cleanB.contains(cleanA)
+            }
+            return false
+        }
+
+        private fun isCjk(ch: Char?): Boolean {
+            if (ch == null) return false
+            val code = ch.code
+            return code in 0x2E80..0x9FFF || code in 0xF900..0xFAFF || code in 0xFF00..0xFFEF
+        }
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
         private val ALWAYS = Regex("don'?t ask again|\\balways\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
@@ -228,8 +259,12 @@ data class BlockedPrompt(
                     // A line that reached the right edge wrapped, so the next one continues it (with no
                     // space when it was cut mid-word); after a short line, the text describes the option.
                     val last = options.removeAt(options.size - 1)
-                    val joiner = if (previous.length >= width) "" else " "
                     val wrappedToLeft = indent(lines[i]) <= textCol
+                    val joiner = when {
+                        previous.length >= width -> ""
+                        wrappedToLeft && isCjk(last.label.lastOrNull()) && isCjk(raw.firstOrNull()) -> ""
+                        else -> " "
+                    }
                     options += when {
                         last.description != null -> last.copy(description = last.description + (if (previous.length >= width - 12) joiner else " ") + raw)
                         wrappedToLeft || previous.length >= width - 12 -> last.copy(label = last.label + joiner + raw)
@@ -248,7 +283,9 @@ data class BlockedPrompt(
                 else o.copy(row = i)
             }
 
-            val above = context(lines, start, width).filterNot { CLAUDE_TABS.containsMatchIn(it) || TIP.containsMatchIn(it) }
+            val above = context(lines, start, width).filterNot {
+                CLAUDE_TABS.containsMatchIn(it) || TIP.containsMatchIn(it) || AGY_BANNER.containsMatchIn(it)
+            }
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
                 ?: 0

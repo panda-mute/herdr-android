@@ -560,15 +560,37 @@ private fun SwitchAgyModel(
     onSwitch: (String) -> Unit, onModes: (() -> Unit)?, error: String?, onModels: (() -> Unit)?,
 ) {
     val c = Herdr.colors
+    val groups = remember(models) { models?.let(com.makefunstuff.herdr.core.chat.AgySettings::groupModels) }
+    val (currentGroup, currentEffort) = remember(groups, use?.model, use?.effort) {
+        com.makefunstuff.herdr.core.chat.AgySettings.currentSelection(groups.orEmpty(), use?.model, use?.effort)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text("Model", style = MaterialTheme.typography.labelLarge, color = c.muted)
         when {
-            models == null -> Text("Reading its models…", color = c.muted)
-            models.isEmpty() -> Text(error ?: "Couldn't read agy's models. Close and reopen to retry.", color = c.muted)
+            groups == null -> Text("Reading its models…", color = c.muted)
+            groups.isEmpty() -> Text(error ?: "Couldn't read agy's models. Close and reopen to retry.", color = c.muted)
             else -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                models.forEach { m ->
-                    HerdrChip(m.name, selected = m.id == use?.model, onClick = {
-                        if (note == null) onSwitch(com.makefunstuff.herdr.core.chat.AgySettings.modelCommand(m.id))
+                groups.forEach { g ->
+                    HerdrChip(g.name, selected = g == currentGroup, onClick = {
+                        if (note == null && g != currentGroup) {
+                            onSwitch(com.makefunstuff.herdr.core.chat.AgySettings.modelCommand(g.idFor(currentEffort)))
+                        }
+                    })
+                }
+            }
+        }
+        val levels = currentGroup?.efforts.orEmpty()
+        if (levels.size >= 2) {
+            Text("Effort", style = MaterialTheme.typography.labelLarge, color = c.muted, modifier = Modifier.padding(top = Space.xs))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                levels.forEach { level ->
+                    val label = if (level == "xhigh") "XHigh" else level.replaceFirstChar { it.uppercase() }
+                    HerdrChip(label, selected = level == currentEffort, onClick = {
+                        if (note == null && level != currentEffort) {
+                            val cmd = currentGroup?.variants?.get(level)?.let(com.makefunstuff.herdr.core.chat.AgySettings::modelCommand)
+                                ?: com.makefunstuff.herdr.core.chat.AgySettings.effortCommand(level)
+                            onSwitch(cmd)
+                        }
                     })
                 }
             }

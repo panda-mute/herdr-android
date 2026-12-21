@@ -43,6 +43,8 @@ class TerminalView(context: Context) : View(context) {
     var onGridSize: (cols: Int, rows: Int) -> Unit = { _, _ -> }
     /** Called for vertical drags in fit mode: positive lines scroll back. */
     var onScroll: (lines: Int) -> Unit = {}
+    /** Drag distance per scroll line in cell heights (higher damps fast-scrolling TUIs like agy). */
+    var scrollScale: Float = 1f
     var onLongPress: () -> Unit = {}
     /** Called for a tap that lands on a cell (for links and the keyboard). */
     var onCellTap: (CellPoint) -> Unit = {}
@@ -286,9 +288,10 @@ class TerminalView(context: Context) : View(context) {
             }
             if (!horizontal) {
                 scrollAccum += dy
-                val lines = (scrollAccum / cellH).toInt()
+                val step = cellH * scrollScale.coerceAtLeast(1f)
+                val lines = (scrollAccum / step).toInt()
                 if (lines != 0) {
-                    scrollAccum -= lines * cellH
+                    scrollAccum -= lines * step
                     onScroll(-lines)
                 }
             }

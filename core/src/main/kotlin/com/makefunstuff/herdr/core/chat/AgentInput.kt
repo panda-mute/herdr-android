@@ -124,7 +124,7 @@ object AgentInput {
             // The same question can ask about another command: what it shows of it ([details]) must match too.
             if (prompt != null &&
                 BlockedPrompt.normText(prompt.question) == BlockedPrompt.normText(question) &&
-                BlockedPrompt.compactLines(prompt.details) == BlockedPrompt.compactLines(details) &&
+                BlockedPrompt.sameDetails(prompt.details, details) &&
                 prompt.options.getOrNull(index)?.label?.let(BlockedPrompt::compactText) == BlockedPrompt.compactText(label)
             ) {
                 matched = prompt

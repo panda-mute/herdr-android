@@ -219,4 +219,63 @@ commands that start with 'go test'
         val err = assertFailsWith<AgentInput.Changed> { AgentInput.choose(changedPort, "p1", asked, 0, named = false) }
         assertTrue(err.message!!.contains("(details)"), "Expected details mismatch reason: ${err.message}")
     }
+    @Test fun stripsAntigravityBannerAndMatchesTruncatedDetailsAcrossWidths() {
+        val wide = """
+Antigravity CLI   v1.2.3
+Requesting permission for:
+  go vet ./... && go test -v ./... && make build && scp bin/server host:/tmp/server
+  ... (10 lines hidden)
+
+Run this command?
+> 1. Yes, run command
+  2. No, cancel
+
+  ↑/↓ Navigate · tab Amend · esc to cancel
+""".trimIndent()
+        val narrower = """
+Antigravity CLI   v1.2.3
+Requesting permission for:
+  go vet ./... && go test -v ./... && make build && scp bin/server...
+
+Run this command?
+> 1. Yes, run command
+  2. No, cancel
+
+  ↑/↓ Navigate · tab Amend · esc to cancel
+""".trimIndent()
+        val pWide = assertNotNull(AgySettings.prompt(wide))
+        val pNarrow = assertNotNull(AgySettings.prompt(narrower))
+        assertFalse(pWide.details.any { it.startsWith("Antigravity CLI") })
+        assertTrue(pWide.same(pNarrow))
+        assertTrue(pNarrow.same(pWide))
+
+        val differentTruncated = narrower.replace("go vet ./... && go test", "rm -rf /var/data && echo")
+        val pDiff = assertNotNull(AgySettings.prompt(differentTruncated))
+        assertFalse(pWide.same(pDiff))
+    }
+    @Test fun groupsAgyModelsByBaseNameAndEffort() {
+        val catalog = AgySettings.models(
+            """
+            gemini-4-neon-low	Gemini 4 Neon (Low)
+            gemini-4-neon-medium	Gemini 4 Neon (Medium)
+            gemini-4-neon-high	Gemini 4 Neon (High)
+            claude-sonnet-5-5-medium	Claude Sonnet 5.5 (Medium)
+            claude-sonnet-5-5-high	Claude Sonnet 5.5 (High)
+            gemini-flash	Gemini Flash
+            """.trimIndent(),
+        )
+        val groups = AgySettings.groupModels(catalog)
+        assertEquals(listOf("Gemini 4 Neon", "Claude Sonnet 5.5", "Gemini Flash"), groups.map { it.name })
+        assertEquals(listOf("low", "medium", "high"), groups[0].efforts)
+        assertEquals("gemini-4-neon-high", groups[0].idFor(null))
+        assertEquals("gemini-4-neon-low", groups[0].idFor("low"))
+        assertEquals("claude-sonnet-5-5-high", groups[1].idFor("low")) // falls back to high when low unavailable
+        assertEquals(emptyList(), groups[2].efforts)
+
+        val (activeGroup, activeEffort) = AgySettings.currentSelection(groups, "gemini-4-neon-medium", null)
+        assertEquals("Gemini 4 Neon", activeGroup?.name)
+        assertEquals("medium", activeEffort)
+        assertEquals("/effort high", AgySettings.effortCommand("HIGH"))
+        assertFailsWith<IllegalArgumentException> { AgySettings.effortCommand("turbo") }
+    }
 }

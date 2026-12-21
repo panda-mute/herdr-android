@@ -153,10 +153,11 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
 
     // Its text size, its own (Settings → Text size), which pinching the terminal changes too.
     val sizes by container.textSizes.state.collectAsStateWithLifecycle()
-    // The pane is resized to fit the phone; "Desktop size" only watches it (the computer keeps its
-    // size and nothing is taken over) and pans instead.
+    // Classic herdr panes keep the computer's desktop size by default (observe mode, typing via
+    // pane.send_text) so opening a terminal on the phone never shrinks the host's herdr window.
+    // "Fit to phone" in the menu opts into resizing the pane to the phone's grid.
     var desktopOverride by remember(machineId, paneId) { mutableStateOf<Boolean?>(null) }
-    val keepHost = desktopOverride ?: (core == null && (pane == null || pane.agent.equals("codex", ignoreCase = true)))
+    val keepHost = desktopOverride ?: (core == null)
     // Swipes scroll the phone's own copy of the history ([PhoneHistory]), not the pane: herdr's
     // viewport is shared, and a full-screen agent scrolls its own view, so the computer would scroll
     // along. "Scroll on the computer" sends them to the pane as before.
@@ -597,6 +598,9 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                     update = { v ->
                         v.setColors(termPalette, hc.termSelection.toArgb())
                         v.onInput = { text -> if (!autoReconnecting) stream?.send(text) }
+                        // agy scrolls more lines per wheel tick than plain shells; double the drag threshold when scrolling live.
+                        val agyLiveScroll = com.makefunstuff.herdr.core.chat.AgySettings.supports(pane?.agent) && (scrollHost || core != null)
+                        v.scrollScale = if (agyLiveScroll) 2f else 1f
                         v.onScroll = { lines ->
                             when {
                                 autoReconnecting || lines == 0 -> Unit
