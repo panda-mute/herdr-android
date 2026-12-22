@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,10 +125,12 @@ fun PromptCard(
                     )
                 }
             }
+            val latestPress by rememberUpdatedState(onPress)
+            val dispatch: (PromptPress) -> Unit = { latestPress(it) }
             if (prompt == null) {
                 var showKeys by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(350); showKeys = true }
-                if (showKeys) UnreadMenu(screen, onPress)
+                if (showKeys) UnreadMenu(screen, dispatch)
                 else Text("Reading choices…", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 return@Column
             }
@@ -137,8 +140,8 @@ fun PromptCard(
                 Text(prompt.question, style = MaterialTheme.typography.bodyLarge, color = c.strong)
                 Details(prompt.details)
             }
-            if (approval(prompt)) Approval(prompt, answering, alwaysGuarded, onPress)
-            else Options(prompt, answering, onPress)
+            if (approval(prompt)) Approval(prompt, answering, alwaysGuarded, dispatch)
+            else Options(prompt, answering, dispatch)
         }
     }
 }

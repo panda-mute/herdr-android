@@ -623,7 +623,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                             agent != null -> "Message ${agent.name?.takeIf { it.isNotBlank() } ?: agent.displayName}"
                             else -> "Type into the pane…"
                         },
-                        onSend = ::send,
+                        // Explicit lambdas (not local `::fun` references): Kotlin's FunctionReferenceImpl.equals()
+                        // ignores captured composable locals, which lets Compose strong-skipping reuse stale captures.
+                        onSend = { send() },
                         sending = sending,
                         holdSend = attach.uploading || tray.waiting,
                         status = when {
@@ -667,7 +669,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                     HeldList(
                                         held, status, kind ?: name,
                                         canSend = Held.canSend(status, heldSending || sending),
-                                        onSendNow = ::sendHeld,
+                                        onSendNow = { sendHeld(it) },
                                         onDiscard = { container.composer.drop(chatKey, it.id) },
                                         // While it asks something, the question comes first: the rows fold into their caption.
                                         folded = status == AgentStatus.Blocked && !heldOpen,
@@ -688,11 +690,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                         PromptCard(
                                             prompt, state.screen, answering = answering,
                                             alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
-                                            onPress = ::press,
+                                            onPress = { press(it) },
                                         )
                                     }
                                 }
-                                if (showKeys) KeyRow(onKeys = ::keys)
+                                if (showKeys) KeyRow(onKeys = { keys(it) })
                                 if (chips) QuickReplyRow(
                                     replies.shown, onReply = { send(it) },
                                     onEdit = if (inBubble) null else ({ nav.navigate(Routes.COMPOSER) }),
@@ -855,7 +857,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             busy = usageBusy, problem = usageProblem,
             readAt = if (com.makefunstuff.herdr.core.chat.AgySettings.supports(kind)) agyUsageAt else provider?.readAt,
             now = container.usage.nowSeconds(), zone = container.usage.zone(),
-            onRefresh = ::refreshUsage,
+            onRefresh = { refreshUsage() },
             onAll = if (inBubble) null else ({ usageOpen = false; nav.navigate(Routes.usage(machineId)) }),
             onDismiss = { usageOpen = false },
         )

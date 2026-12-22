@@ -126,8 +126,21 @@ data class BlockedPrompt(
         else -> null
     }
 
+    /** Short diagnostic preview of how [other]'s details differ from this prompt's, for error messages. */
+    fun detailsDiffPreview(other: BlockedPrompt?): String? {
+        if (other == null || sameDetails(details, other.details)) return null
+        val a = details.firstOrNull { it.isNotBlank() && !HIDDEN_LINES.matches(it.trim()) }?.trim().orEmpty()
+        val b = other.details.firstOrNull { it.isNotBlank() && !HIDDEN_LINES.matches(it.trim()) }?.trim().orEmpty()
+        fun clip(s: String) = if (s.length <= 24) s else s.take(23) + "…"
+        return if (a != b) "${clip(a)} → ${clip(b)}" else "${details.size}L → ${other.details.size}L"
+    }
+
     companion object {
-        private val HIDDEN_LINES = Regex("^(?:\\.{3}|…)\\s*\\(\\d+\\s+lines?\\s+hidden\\)$", RegexOption.IGNORE_CASE)
+        private val HIDDEN_LINES = Regex(
+            "^(?:\\.{3}|…)\\s*(?:\\(\\d+\\s+lines?\\s+hidden\\)|\\d+\\s+more\\s+lines?(?:\\b.*)?)$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val DIFF_FILE_HEADER = Regex("^\\S.+\\s+[+-]\\d+(?:\\s+[+-]\\d+)?$")
         private val AGY_BANNER = Regex("^Antigravity CLI\\s{2,}\\S")
 
         internal fun normText(s: String): String = s.replace(Regex("\\s+"), " ").trim()
@@ -144,14 +157,27 @@ data class BlockedPrompt(
 
         /**
          * Compares prompt details modulo soft-wrap whitespace, box borders, and truncation
-         * (e.g. `... (10 lines hidden)` or trailing ellipsis when a terminal resizes).
+         * (e.g. `... (10 lines hidden)`, `… 22 more lines (f for full diff)`, or trailing ellipsis).
          */
         internal fun sameDetails(a: List<String>, b: List<String>): Boolean {
-            val cleanA = trimEllipsis(compactLines(a.filterNot { HIDDEN_LINES.matches(it.trim()) }))
-            val cleanB = trimEllipsis(compactLines(b.filterNot { HIDDEN_LINES.matches(it.trim()) }))
+            val rowsA = a.filterNot { HIDDEN_LINES.matches(it.trim()) }
+            val rowsB = b.filterNot { HIDDEN_LINES.matches(it.trim()) }
+            val cleanA = trimEllipsis(compactLines(rowsA))
+            val cleanB = trimEllipsis(compactLines(rowsB))
             if (cleanA == cleanB) return true
-            if ((isTruncated(a) || isTruncated(b)) && cleanA.length >= 8 && cleanB.length >= 8) {
-                return cleanA.contains(cleanB) || cleanB.contains(cleanA)
+            if (isTruncated(a) || isTruncated(b)) {
+                if (cleanA.length >= 8 && cleanB.length >= 8 && (cleanA.contains(cleanB) || cleanB.contains(cleanA))) return true
+                // When one read clipped the file header at the 14-line context cap, compare the diff body.
+                val headA = rowsA.firstOrNull()?.trim()?.let(DIFF_FILE_HEADER::matches) == true
+                val headB = rowsB.firstOrNull()?.trim()?.let(DIFF_FILE_HEADER::matches) == true
+                if (headA != headB) {
+                    val bodyA = trimEllipsis(compactLines(if (headA) rowsA.drop(1) else rowsA))
+                    val bodyB = trimEllipsis(compactLines(if (headB) rowsB.drop(1) else rowsB))
+                    if (bodyA.length >= 8 && bodyB.length >= 8 && (bodyA.contains(bodyB) || bodyB.contains(bodyA))) return true
+                }
+            }
+            if (minOf(rowsA.size, rowsB.size) >= 6 && minOf(cleanA.length, cleanB.length) >= 24) {
+                return cleanA.endsWith(cleanB) || cleanB.endsWith(cleanA)
             }
             return false
         }

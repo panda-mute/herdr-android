@@ -278,4 +278,80 @@ Run this command?
         assertEquals("/effort high", AgySettings.effortCommand("HIGH"))
         assertFailsWith<IllegalArgumentException> { AgySettings.effortCommand("turbo") }
     }
+    @Test fun ignoresMultilineUserPromptEchoWhenWorkingStatusShowsEscToCancel() {
+        val workingScreen = """
+────────────────────────────────────────────────────────────
+> @/home/xuwei/.cache/herdr-android/uploads/20261223-052043-2106/1000089236.jpg
+  @/home/xuwei/.cache/herdr-android/uploads/20261223-052043-6f30/1000089235.jpg
+  @/home/xuwei/.cache/herdr-android/uploads/20261223-052043-bbeb/1000089234.jpg 点击三次，还是同一个change
+
+○ Thought for 5m 45s (Tracing user interaction flows...)
+● Explored 3 files
+esc to cancel                                              Gemini Neon · high
+""".trimIndent()
+        assertNull(AgySettings.prompt(workingScreen))
+
+        // Even right above an `esc to cancel` status bar with no thought lines in between.
+        val rightAboveEsc = """
+────────────────────────────────────────────────────────────
+> @/tmp/a.jpg
+  @/tmp/b.jpg
+  @/tmp/c.jpg
+
+esc to cancel                                              Gemini Neon · high
+""".trimIndent()
+        assertNull(AgySettings.prompt(rightAboveEsc))
+    }
+    @Test fun matchesAgyFileEditDiffWithMoreLinesTruncationAcrossHeights() {
+        val tall = """
+────────────────────────────────────────────────────────────
+/home/xuwei/workspace/repo/telegram/internal/store/store.go  +53
+  30  +          return err
+  31  +      }
+  32  +      return nil
+  33  +  }
+  34  +
+  35  +  func (s *Store) ensureColumn(table, column, colDef string) error {
+  36  +      rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+  37  +      if err != nil {
+  38  +          return fmt.Errorf("pragma table_info(%s): %w", table, err)
+  39  +      }
+  … 22 more lines (f for full diff)
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff · ctrl+r Review
+esc to cancel                                              Gemini Neon · high
+""".trimIndent()
+        val shorter = """
+────────────────────────────────────────────────────────────
+/home/xuwei/workspace/repo/telegram/internal/store/store.go  +53
+  35  +  func (s *Store) ensureColumn(table, column, colDef string) error {
+  36  +      rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+  37  +      if err != nil {
+  38  +          return fmt.Errorf("pragma table_info(%s): %w", table, err)
+  39  +      }
+  … 27 more lines (f for full diff)
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff · ctrl+r Review
+esc to cancel                                              Gemini Neon · high
+""".trimIndent()
+        val pTall = assertNotNull(AgySettings.prompt(tall))
+        val pShort = assertNotNull(AgySettings.prompt(shorter))
+        assertTrue(pTall.same(pShort))
+        assertTrue(pShort.same(pTall))
+
+        val otherFile = shorter.replace("ensureColumn", "deleteColumn")
+        val pOther = assertNotNull(AgySettings.prompt(otherFile))
+        assertFalse(pTall.same(pOther))
+        assertNotNull(pTall.detailsDiffPreview(pOther))
+    }
 }

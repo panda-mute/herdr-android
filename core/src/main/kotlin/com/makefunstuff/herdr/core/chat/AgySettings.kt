@@ -88,13 +88,14 @@ object AgySettings {
         return "/effort $clean"
     }
 
+    private val MENU_HINT = Regex("(?i)(↑/↓|↑↓)\\s*(navigate|select)|\\benter\\s+(?:to\\s+)?(confirm|save|select|submit)\\b")
+
     /** Only explicit CLI menus, never an ordinary `> prompt`, quota viewer or model output. */
     fun prompt(screen: String): BlockedPrompt? {
         if (screen.lineSequence().any { it.trim().removePrefix("└").trim() in setOf("Settings", "Switch Model", "Models & Quota") } || modes(screen) != null) return null
         val menu = BlockedPrompt.parse(screen) ?: return null
-        return menu.takeIf {
-            it.options.size >= 2 && screen.contains(Regex("(?i)(↑/↓|↑↓).*?(navigate|select)|enter (confirm|save|select)|esc.*(reject|cancel)"))
-        }
+        // Check the menu's own footer (immediately beneath the options), never a global `esc to cancel` status bar.
+        return menu.takeIf { it.options.size >= 2 && it.hint?.let(MENU_HINT::containsMatchIn) == true }
     }
 
     fun modes(screen: String): BlockedPrompt? = BlockedPrompt.parse(screen)?.takeIf { p ->

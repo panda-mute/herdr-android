@@ -93,13 +93,18 @@ object AgentInput {
             last = now
             if (now != null && asked.same(now)) return now
         }
-        throw Changed(asked.diffReason(last))
+        val reason = asked.diffReason(last)
+        val extra = if (reason == "details") asked.detailsDiffPreview(last) else null
+        throw Changed(reason, extra)
     }
 
     /** The question on screen is not the one answered any more. */
-    class Changed(reason: String? = null) : IOException(
-        if (reason.isNullOrBlank()) "The question changed. Look at it again and answer."
-        else "The question changed ($reason). Look at it again and answer.",
+    class Changed(reason: String? = null, detail: String? = null) : IOException(
+        when {
+            reason.isNullOrBlank() -> "The question changed. Look at it again and answer."
+            detail.isNullOrBlank() -> "The question changed ($reason). Look at it again and answer."
+            else -> "The question changed ($reason) [$detail]. Look at it again and answer."
+        },
     )
 
     /**
