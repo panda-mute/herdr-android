@@ -28,6 +28,9 @@ class TerminalView(context: Context) : View(context) {
     var emulator: TerminalEmulator? = null
         set(value) { field = value; invalidate() }
 
+    var onUsed: () -> Unit = {}
+    fun refresh() = invalidate()
+
     var onInput: (String) -> Unit = {}
     var onGridSize: (cols: Int, rows: Int) -> Unit = { _, _ -> }
     var onScroll: (lines: Int) -> Unit = {}
@@ -131,7 +134,9 @@ class TerminalView(context: Context) : View(context) {
                     canvas.save()
                     val panY = if (atBottom) max(0f, emu.rows * cellH + 2 * pad - size.height) else 0f
                     canvas.translate(pad, pad - panY)
-                    painter.paint(emu, Surface(canvas), cellW, cellH, baseline) { drawSelection(canvas, emu) }
+                    // The same cut to what shows as on the phone, so a cell it wrongly skips is missing here too.
+                    val window = TerminalPainter.Window(-pad, panY - pad, size.width - pad, panY - pad + size.height)
+                    painter.paint(emu, Surface(canvas), cellW, cellH, baseline, window = window) { drawSelection(canvas, emu) }
                     canvas.restore()
                 }
             }

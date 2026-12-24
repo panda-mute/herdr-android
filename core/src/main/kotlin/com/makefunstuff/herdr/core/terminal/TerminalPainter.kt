@@ -62,11 +62,48 @@ class TerminalPalette(
  * fill their cell exactly, the way desktop terminals do, so agent TUIs keep unbroken borders
  * whatever font and line height the phone uses. Cell edges snap to whole pixels to avoid seams.
  */
-class TerminalPainter(var palette: TerminalPalette = TerminalPalette.Default) {
+class TerminalPainter(palette: TerminalPalette = TerminalPalette.Default) {
+
+    var palette: TerminalPalette = palette
+        set(value) {
+            if (field === value) return
+            field = value
+            light = luminance(value.background) > 0.5
+            readable.clear()
+            readableDim.clear()
+            surfaces.clear()
+        }
+
+    /** The part of the grid that shows, in the grid's own pixels: only cells it touches are painted. */
+    data class Window(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /** The cells a [Window] shows: rows [firstRow] until [endRow], columns [firstCol] until [endCol]. */
+    data class Shown(val firstRow: Int, val endRow: Int, val firstCol: Int, val endCol: Int)
+
+    private var light = luminance(palette.background) > 0.5
+
+    // A screen has a handful of colour pairs and thousands of cells; working out a readable colour
+    // takes several powers, so each pair is worked out once.
+    private val readable = ColorCache()
+    private val readableDim = ColorCache()
+    private val surfaces = ColorCache()
+
+    /** What [window] shows of the grid, a cell more on each side: edges snap to whole pixels and italics lean out of their cell. */
+    fun shown(emu: TerminalEmulator, cellW: Float, cellH: Float, window: Window?): Shown {
+        if (window == null) return Shown(0, emu.rows, 0, emu.cols)
+        val firstRow = ((window.top / cellH).toInt() - 1).coerceIn(0, emu.rows)
+        val firstCol = ((window.left / cellW).toInt() - 1).coerceIn(0, emu.cols)
+        return Shown(
+            firstRow, ((window.bottom / cellH).toInt() + 2).coerceIn(firstRow, emu.rows),
+            firstCol, ((window.right / cellW).toInt() + 2).coerceIn(firstCol, emu.cols),
+        )
+    }
 
     /**
      * Caller holds [TerminalEmulator.lock]. [underText] draws on the grid's ground before the cells
-     * (a selection's fill), so the text stays on top of it.
+     * (a selection's fill), so the text stays on top of it. [window] is what shows of a grid larger
+     * than its view (the desktop's width, the phone's history of a thousand lines): the rest is
+     * skipped. Null paints the whole grid.
      */
     fun paint(
         emu: TerminalEmulator,
@@ -75,11 +112,19 @@ class TerminalPainter(var palette: TerminalPalette = TerminalPalette.Default) {
         cellH: Float,
         baseline: Float,
         showCursor: Boolean = true,
+        window: Window? = null,
         underText: (() -> Unit)? = null,
     ) {
+        val s = shown(emu, cellW, cellH, window)
+        paintGround(emu, canvas, cellW, cellH, s, underText)
+        for (y in s.firstRow until s.endRow) paintRow(emu, y, canvas, px(y * cellH), px((y + 1) * cellH), cellW, cellH, baseline, s)
+        if (showCursor) paintCursor(emu, canvas, cellW, cellH)
+    }
+
+    /** The first of [paint]'s three parts, for a view that keeps its rows drawn: what lies under the text. */
+    fun paintGround(emu: TerminalEmulator, canvas: TerminalCanvas, cellW: Float, cellH: Float, shown: Shown, underText: (() -> Unit)? = null) {
         val p = palette
-        canvas.fillRect(0f, 0f, px(emu.cols * cellW), px(emu.rows * cellH), p.background)
-        val light = luminance(p.background) > 0.5
+        canvas.fillRect(px(shown.firstCol * cellW), px(shown.firstRow * cellH), px(shown.endCol * cellW), px(shown.endRow * cellH), p.background)
         underText?.invoke()
         // A found match, as a selection is: on the ground, under the text.
         emu.mark?.let { m ->
@@ -88,58 +133,92 @@ class TerminalPainter(var palette: TerminalPalette = TerminalPalette.Default) {
                 canvas.fillRect(px(m.from * cellW), px(y * cellH), px((m.to + 1) * cellW), px((y + 1) * cellH), (p.cursor and 0xFFFFFF) or (0x70 shl 24))
             }
         }
-        for (y in 0 until emu.rows) {
-            val row = emu.row(y)
-            val top = px(y * cellH)
-            val bottom = px((y + 1) * cellH)
-            for (x in 0 until emu.cols) {
-                val cell = row[x]
-                if (cell.isContinuation) continue
-                val span = if (x + 1 < emu.cols && row[x + 1].isContinuation) 2 else 1
-                val left = px(x * cellW)
-                val right = px((x + span) * cellW)
-                var fg = p.resolve(cell.fg, p.foreground)
-                var bg = p.resolve(cell.bg, p.background)
-                if (light && Cell.isRgb(cell.bg)) bg = lightSurface(bg, p.background)
-                if (cell.attrs and Cell.BOLD != 0 && cell.fg in 0..7) fg = p.resolve(cell.fg + 8, p.foreground)
-                if (cell.attrs and Cell.INVERSE != 0) { val t = fg; fg = bg; bg = t }
-                val dim = cell.attrs and Cell.DIM != 0
-                if (dim) fg = blend(fg, bg, 0.6f)
-                if (bg != p.background) canvas.fillRect(left, top, right, bottom, bg)
-                if (cell.attrs and Cell.HIDDEN != 0) continue
-                val text = cell.text
-                if (!text.isNullOrEmpty() && text != " ") {
-                    val cp = text.codePointAt(0)
-                    if (p.minimumContrast > 1.0 && !isGraphic(cp)) {
-                        fg = ensureContrast(fg, bg, if (dim) maxOf(1.0, p.minimumContrast / 2) else p.minimumContrast)
-                    }
-                    when {
-                        cp in 0x2500..0x257F && BOX[cp - 0x2500] != 0 ->
-                            drawBox(canvas, BOX[cp - 0x2500], left, top, right, bottom, cellW, fg)
-                        cp in 0x2580..0x259F -> drawBlock(canvas, cp, left, top, right, bottom, fg, bg)
-                        else -> canvas.drawText(
-                            text, left, top + baseline, right - left, fg,
-                            bold = cell.attrs and Cell.BOLD != 0, italic = cell.attrs and Cell.ITALIC != 0,
-                        )
-                    }
+    }
+
+    /** The second part, for each row: the cells of row [y], drawn from [top] to [bottom] (whole pixels). */
+    fun paintRow(
+        emu: TerminalEmulator, y: Int, canvas: TerminalCanvas, top: Float, bottom: Float,
+        cellW: Float, cellH: Float, baseline: Float, shown: Shown,
+    ) {
+        val p = palette
+        val firstCol = shown.firstCol
+        val endCol = shown.endCol
+        val line = max(1f, (cellH / 14f).roundToInt().toFloat())
+        val row = emu.row(y)
+        // From the lead of a wide character the window cuts in half.
+        for (x in (if (firstCol > 0 && firstCol < emu.cols && row[firstCol].isContinuation) firstCol - 1 else firstCol) until endCol) {
+            val cell = row[x]
+            if (cell === Cell.BLANK) continue
+            if (cell.isContinuation) continue
+            val span = if (x + 1 < emu.cols && row[x + 1].isContinuation) 2 else 1
+            val left = px(x * cellW)
+            val right = px((x + span) * cellW)
+            var fg = p.resolve(cell.fg, p.foreground)
+            var bg = p.resolve(cell.bg, p.background)
+            if (light && Cell.isRgb(cell.bg)) bg = surfaces.get(bg, p.background) { b, g -> lightSurface(b, g) }
+            if (cell.attrs and Cell.BOLD != 0 && cell.fg in 0..7) fg = p.resolve(cell.fg + 8, p.foreground)
+            if (cell.attrs and Cell.INVERSE != 0) { val t = fg; fg = bg; bg = t }
+            val dim = cell.attrs and Cell.DIM != 0
+            if (dim) fg = blend(fg, bg, 0.6f)
+            if (bg != p.background) canvas.fillRect(left, top, right, bottom, bg)
+            if (cell.attrs and Cell.HIDDEN != 0) continue
+            val text = cell.text
+            if (!text.isNullOrEmpty() && text != " ") {
+                val cp = text.codePointAt(0)
+                if (p.minimumContrast > 1.0 && !isGraphic(cp)) {
+                    fg = if (dim) readableDim.get(fg, bg) { f, b -> ensureContrast(f, b, maxOf(1.0, p.minimumContrast / 2)) }
+                    else readable.get(fg, bg) { f, b -> ensureContrast(f, b, p.minimumContrast) }
                 }
-                val line = max(1f, (cellH / 14f).roundToInt().toFloat())
-                if (cell.attrs and Cell.UNDERLINE != 0) {
-                    val uy = px(top + baseline + line)
-                    canvas.fillRect(left, uy, right, uy + line, fg)
-                }
-                if (cell.attrs and Cell.STRIKE != 0) {
-                    val sy = px(top + cellH / 2)
-                    canvas.fillRect(left, sy, right, sy + line, fg)
+                when {
+                    cp in 0x2500..0x257F && BOX[cp - 0x2500] != 0 ->
+                        drawBox(canvas, BOX[cp - 0x2500], left, top, right, bottom, cellW, fg)
+                    cp in 0x2580..0x259F -> drawBlock(canvas, cp, left, top, right, bottom, fg, bg)
+                    else -> canvas.drawText(
+                        text, left, top + baseline, right - left, fg,
+                        bold = cell.attrs and Cell.BOLD != 0, italic = cell.attrs and Cell.ITALIC != 0,
+                    )
                 }
             }
+            if (cell.attrs and Cell.UNDERLINE != 0) {
+                val uy = px(top + baseline + line)
+                canvas.fillRect(left, uy, right, uy + line, fg)
+            }
+            if (cell.attrs and Cell.STRIKE != 0) {
+                val sy = px(top + cellH / 2)
+                canvas.fillRect(left, sy, right, sy + line, fg)
+            }
         }
-        if (showCursor && emu.cursorVisible && emu.scrolledBack == 0 && emu.cursorY < emu.rows && emu.cursorX < emu.cols) {
+    }
+
+    /** The last part, over the text. */
+    fun paintCursor(emu: TerminalEmulator, canvas: TerminalCanvas, cellW: Float, cellH: Float) {
+        if (emu.cursorVisible && emu.scrolledBack == 0 && emu.cursorY < emu.rows && emu.cursorX < emu.cols) {
             canvas.fillRect(
                 px(emu.cursorX * cellW), px(emu.cursorY * cellH),
                 px((emu.cursorX + 1) * cellW), px((emu.cursorY + 1) * cellH),
-                (p.cursor and 0xFFFFFF) or (0xA0 shl 24),
+                (palette.cursor and 0xFFFFFF) or (0xA0 shl 24),
             )
+        }
+    }
+
+    /** Answers for pairs of opaque colours, the latest kept per slot: no boxing, no growth. */
+    private class ColorCache {
+        private val keys = LongArray(SIZE)
+        private val values = IntArray(SIZE)
+
+        fun clear() = keys.fill(0L)
+
+        inline fun get(a: Int, b: Int, work: (Int, Int) -> Int): Int {
+            // Never 0: the colours are opaque.
+            val key = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
+            val slot = ((key * -7046029254386353131L) ushr (64 - BITS)).toInt()
+            if (keys[slot] == key) return values[slot]
+            return work(a, b).also { keys[slot] = key; values[slot] = it }
+        }
+
+        private companion object {
+            const val BITS = 9
+            const val SIZE = 1 shl BITS
         }
     }
 

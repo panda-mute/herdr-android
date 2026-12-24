@@ -50,6 +50,9 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // -Pdebuggable=false: the same app, over the installed one and with its data, but run by Android at
+            // full speed. A debuggable app's code is mostly interpreted: several times the CPU for the same work.
+            isDebuggable = providers.gradleProperty("debuggable").orNull != "false"
         }
         release {
             isMinifyEnabled = false

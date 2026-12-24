@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.agents
 
+import com.makefunstuff.herdr.ui.design.rememberChatListState
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +73,9 @@ import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
 import com.makefunstuff.herdr.core.chat.HeldMessage
 import com.makefunstuff.herdr.core.chat.ModelPill
 import com.makefunstuff.herdr.core.usage.UsageRules
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.delay
@@ -213,7 +215,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     var sending by remember { mutableStateOf(false) }
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = rememberChatListState(paneId)
     val stick = rememberStickToBottom(listState)
     // Pictures for the agent wait in the composer (and are copied to its machine) until the message goes.
     val tray = rememberImageTray(DraftStore.agent(machineId, paneId), machineId, session, host.online)
@@ -279,7 +281,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     var filesFailed by remember(machineId, cwd) { mutableStateOf<String?>(null) }
     val lister = remember(session) { AgentCommands.Client { command, timeout -> session.awaitConnection().run(command, timeout) } }
 
-    // The clock the turns are timed by: ticking each second while the agent works.
+    // The clock the turns are timed by: ticking each second while the agent works. Reading it here would
+    // compose the whole screen again each time: what follows from it is derived, the words that count read it.
     var now by remember { mutableLongStateOf(container.clock()) }
     LaunchedEffect(status) {
         now = container.clock()
@@ -502,7 +505,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // The turns are timed on the machine's clock: one running ahead of the phone's shows as steps from the future.
     var ahead by remember(machineId) { mutableLongStateOf(0L) }
     LaunchedEffect(state.turns) { ahead = maxOf(ahead, ChatTurns.ahead(state.turns, container.clock())) }
-    val machineNow = now + ahead
+    val machineClock = remember(machineId) { { now + ahead } }
     // Messages the agent queued while it works (none once it stops: it takes them at once then).
     val queued = if (state.source == AgentChat.Source.Transcript && (status == AgentStatus.Working || status == AgentStatus.Blocked)) state.queued else emptyList()
     // Held words the agent already has (sent from elsewhere, or typed although the send failed) stop waiting here.
@@ -532,17 +535,20 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val waitingVoice = voice.notes.filter { n -> !n.sent && state.pending.none { p -> n.remote != null && VoiceNotes.mentioned(p.text) == n.remote } }
     // Only the last turn can be live. A timer tick must not format every older turn again.
     val openedTurns = opened.toMap()
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val today by remember(zone) { derivedStateOf { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() } }
+    val mayBeRunning by remember(turns) { derivedStateOf { turns.lastOrNull()?.let { ChatTurns.mayBeRunning(it, machineClock()) } != false } }
     val settledRows = remember(turns, steps, openedTurns, today, ahead, zone) {
-        chatRows(turns.dropLast(1), steps, null, openedTurns, machineNow, changes = changes) { clock(it - ahead, now, zone) }
+        val at = Snapshot.withoutReadObservation { now }
+        chatRows(turns.dropLast(1), steps, null, openedTurns, at + ahead, changes = changes) { clock(it - ahead, at, zone) }
     }
-    val rows = remember(settledRows, turns, steps, live, openedTurns, machineNow, onTheWay, queued, state.source, state.screen, state.truncated, state.loadingEarlier, state.historyLimitReached, state.thinking, waitingVoice, kind) {
+    val rows = remember(settledRows, turns, steps, live, openedTurns, today, mayBeRunning, ahead, onTheWay, queued, state.source, state.screen, state.truncated, state.loadingEarlier, state.historyLimitReached, state.thinking, waitingVoice, kind) {
+        val at = Snapshot.withoutReadObservation { now }
         buildList {
             if (state.truncated) add(ChatRow.Earlier(state.loadingEarlier, state.historyLimitReached))
             when (state.source) {
                 AgentChat.Source.Transcript -> {
                     addAll(settledRows)
-                    addAll(chatRows(turns.takeLast(1), steps, live, openedTurns, machineNow, state.thinking, changes) { clock(it - ahead, now, zone) })
+                    addAll(chatRows(turns.takeLast(1), steps, live, openedTurns, at + ahead, state.thinking, changes) { clock(it - ahead, at, zone) })
                 }
                 AgentChat.Source.Screen -> {
                     add(ChatRow.Info("screen-note", "No transcript for this agent, so this is its screen"))
@@ -595,14 +601,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
             if (!typing) {
                 // What the newest turn is at, and its time when no header in the chat says it: one Working line.
-                val running = state.turns.lastOrNull()?.takeIf { live == ChatRow.Live.Working && turns.lastOrNull()?.let { ChatTurns.mayBeRunning(it, machineNow) } != false }
-                StatusStrip(
-                    status, agent?.statusLabel,
-                    listOfNotNull(
-                        running?.at?.takeIf { !liveHead && it in 1 until machineNow }?.let { ChatTurns.duration(machineNow - it) },
-                        ChatTurns.doing(running) ?: activity,
-                    ).joinToString(" · ").ifEmpty { null },
-                    online = host.online,
+                val running = state.turns.lastOrNull()?.takeIf { live == ChatRow.Live.Working && mayBeRunning }
+                TimedStatusStrip(
+                    status, agent?.statusLabel, running?.at?.takeIf { !liveHead && it > 0 }, machineClock,
+                    ChatTurns.doing(running) ?: activity, online = host.online,
                 )
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
@@ -718,6 +720,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     else -> CompositionLocalProvider(
                         LocalChatImages provides ChatImages(machineId, session, container.images, host.online),
                         LocalVoiceMessages provides voice,
+                        LocalChatClock provides machineClock,
                         LocalOpenSubagent provides { tool -> tool.subagent?.let { nav.navigate(Routes.subagent(machineId, paneId, it, tool.summary)) } },
                     ) { LazyColumn(
                         state = listState,
@@ -728,7 +731,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                         modifier = Modifier.fillMaxSize().pullEarlier(listState, "truncated", chat::loadEarlier),
                     ) {
                         if (workingLine) item(key = "working") { WorkingLine(activity) }
-                        items(rows.asReversed(), key = { it.key }) { row ->
+                        items(rows.asReversed(), key = { it.key }, contentType = { it::class }) { row ->
                             Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
                                 if (row.key == stick.unread) NewLine()
                                 ChatRowView(row, onEarlier = chat::loadEarlier, onChanges = { opened[it.key] = !it.open }, onToggle = { head -> opened[head.turn] = !head.open }, onThought = { t -> opened[t.key] = !t.open })
@@ -959,6 +962,13 @@ private fun command(p: BlockedPrompt): String =
     p.details.firstOrNull { it.startsWith("$ ") }
         ?: p.details.getOrNull(1)?.takeIf { p.details[0].split(' ').size <= 3 }
         ?: p.question
+
+/** The [StatusStrip] with how long the turn that started at [since] has run, where no header says it. */
+@Composable
+private fun TimedStatusStrip(status: AgentStatus, label: String?, since: Long?, clock: () -> Long, doing: String?, online: Boolean) {
+    val ran = since?.let { at -> clock().takeIf { it > at }?.let { ChatTurns.duration(it - at) } }
+    StatusStrip(status, label, listOfNotNull(ran, doing).joinToString(" · ").ifEmpty { null }, online = online)
+}
 
 /** When a turn started: `10:05` today, `Oct 16, 09:12` before, on the phone's clock. */
 internal fun clock(at: Long, now: Long, zone: ZoneId): String {

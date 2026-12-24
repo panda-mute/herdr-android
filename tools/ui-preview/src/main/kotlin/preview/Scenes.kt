@@ -507,6 +507,10 @@ fun scenes(): List<Scene> = listOf(
         h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
         h.transcripts += Demo.SITE_SESSION to Demo.resource("agy.jsonl")
     }),
+    // agy at work: calls made together, each with its own result (a check that failed, a build still running),
+    // an edit as its diff and its counts, the plan.
+    Scene("chat-agy-work", route = Routes.agent(DEVBOX, SITE_AGENT), setup = { agyAtWork() }),
+    Scene("chat-agy-work-open", route = Routes.agent(DEVBOX, SITE_AGENT), setup = { agyAtWork() }, actions = { tapExact("Edit") }),
     Scene("chat-agy-model", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
         val h = host(DEVBOX)
         h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
@@ -1183,4 +1187,11 @@ private fun SceneData.longChat() {
     val early = """{"type":"user","uuid":"early","message":{"role":"user","content":"Review the installation instructions."}}"""
     val recent = """{"type":"assistant","uuid":"recent","message":{"role":"assistant","content":[{"type":"text","text":"The installation instructions are ready."}]}}"""
     host(DEVBOX).transcripts += Demo.APP_SESSION to (early + "\n" + " ".repeat(2_000_100) + "\n" + recent + "\n")
+}
+
+/** The website's agent is agy, in the middle of a turn. */
+private fun SceneData.agyAtWork() {
+    val h = host(DEVBOX)
+    h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy").replace("\"done\"", "\"working\"")).jsonObject
+    h.transcripts += Demo.SITE_SESSION to Demo.resource("agy-work.jsonl")
 }

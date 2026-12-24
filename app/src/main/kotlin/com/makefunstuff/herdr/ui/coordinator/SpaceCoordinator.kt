@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.coordinator
 
+import com.makefunstuff.herdr.ui.design.rememberChatListState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -208,7 +208,7 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
     val draftKey = if (space == null || space.home) DraftStore.coordinator(machineId) else DraftStore.coordinator(machineId, space.id)
     var draft by rememberDraft(draftKey)
     // A list of its own for each space, so another space opens at its newest too.
-    val list = remember(space?.id) { LazyListState() }
+    val list = rememberChatListState(space?.id)
     val stick = rememberStickToBottom(list)
     // A voice message: its file goes into Shepherdr's inbox, then to the coordinator as a file sent in its chat.
     val voice = rememberVoiceMessages(

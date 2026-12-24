@@ -8,7 +8,6 @@ import com.makefunstuff.herdr.core.hc.HcTerminalStream
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.ui.manage.shepherdrsPane
 import com.makefunstuff.herdr.ui.design.confirmTap
-import com.makefunstuff.herdr.core.chat.PasswordPrompt
 import com.makefunstuff.herdr.ui.common.PasswordCard
 import com.makefunstuff.herdr.ui.theme.Mono
 import android.content.Context
@@ -67,7 +66,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.flowWithLifecycle
 import androidx.navigation.NavController
 import com.makefunstuff.herdr.Routes
 import com.makefunstuff.herdr.core.api.CopySearchResult
@@ -84,6 +85,8 @@ import com.makefunstuff.herdr.core.api.AgentInfo
 import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.core.terminal.TerminalEmulator
 import com.makefunstuff.herdr.core.terminal.PhoneHistory
+import com.makefunstuff.herdr.core.terminal.TerminalGlance
+import com.makefunstuff.herdr.core.terminal.TerminalPace
 import com.makefunstuff.herdr.core.terminal.TerminalStream
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
@@ -121,7 +124,6 @@ import kotlinx.coroutines.withContext
 private const val SILENT_MS = 15_000L
 private const val RESIZE_SETTLE_MS = 300L
 
-private val NO_REVISION: StateFlow<Long> = MutableStateFlow(0L)
 private val NO_STATUS: StateFlow<TerminalStream.Status> = MutableStateFlow(TerminalStream.Status.Opening)
 
 /** The URL under a viewport cell, read from the phone's own copy of the screen. */
@@ -260,7 +262,6 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
         if (c != s.emulator.cols || r != s.emulator.rows) s.programResized(c, r)
     }
 
-    val revision by (stream?.revision ?: NO_REVISION).collectAsStateWithLifecycle()
     val status by (stream?.status ?: NO_STATUS).collectAsStateWithLifecycle()
     // herdr that can't talk to the server may neither draw nor exit; say so rather than stay blank.
     var silent by remember { mutableStateOf(false) }
@@ -270,17 +271,26 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
         delay(SILENT_MS)
         if (s.status.value == TerminalStream.Status.Opening) silent = true
     }
-    LaunchedEffect(revision, view) { view?.invalidate() }
-    // herdr-core's history the phone keeps: how far back the view is scrolled (0 on the screen).
-    val scrolledBack = remember(revision, stream) { stream?.emulator?.let { e -> synchronized(e.lock) { e.scrolledBack } } ?: 0 }
-    // The line the cursor stands on asks for a password: a masked field over the keys for it, until
-    // it is answered or put away (then not again until the pane asks anew).
-    val asks = remember(revision, stream) {
-        stream?.emulator?.let { e ->
-            val line = e.cursorLineText()
-            if (line.drop(e.cursorX).isBlank()) PasswordPrompt.ask(line.take(e.cursorX)) else null
+    // Each frame draws the grid again and nothing else: the rest of the screen follows [glance],
+    // which a frame seldom changes.
+    var glance by remember(stream) { mutableStateOf(stream?.emulator?.let(TerminalGlance::of) ?: TerminalGlance()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val pace = remember(paneId) { TerminalPace() }
+    LaunchedEffect(stream, view, lifecycle) {
+        val s = stream ?: return@LaunchedEffect
+        s.revision.flowWithLifecycle(lifecycle).collect {
+            view?.refresh()
+            glance = TerminalGlance.of(s.emulator)
+            // The next frame is the latest by then: the ones between are never drawn.
+            val pause = pace.pause(System.nanoTime() / 1_000_000)
+            if (pause > 0) delay(pause)
         }
     }
+    // herdr-core's history the phone keeps: how far back the view is scrolled (0 on the screen).
+    val scrolledBack = glance.scrolledBack
+    // The line the cursor stands on asks for a password: a masked field over the keys for it, until
+    // it is answered or put away (then not again until the pane asks anew).
+    val asks = glance.asks
     var putAway by remember(paneId) { mutableStateOf<String?>(null) }
     val hostView = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(asks) { if (asks == null) putAway = null }
@@ -317,6 +327,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
         if (autoReconnecting) return
         when (key) {
             is BarKey.Send -> {
+                pace.used(System.nanoTime() / 1_000_000)
                 stream?.send(key.bytes(sticky.mods))
                 sticky = sticky.used()
             }
@@ -489,7 +500,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                 pane?.displayName ?: paneId,
                 subtitle = buildString {
                     append(session.machine.label)
-                    stream?.emulator?.let { append(" · ${it.cols}×${it.rows}") }
+                    if (stream != null) append(" · ${glance.cols}×${glance.rows}")
                     if (keepHost) append(" · watching, desktop size")
                 },
                 onBack = { nav.popBackStack() },
@@ -597,7 +608,11 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                     },
                     update = { v ->
                         v.setColors(termPalette, hc.termSelection.toArgb())
-                        v.onInput = { text -> if (!autoReconnecting) stream?.send(text) }
+                        v.onUsed = { pace.used(System.nanoTime() / 1_000_000) }
+                        v.onInput = { text ->
+                            pace.used(System.nanoTime() / 1_000_000)
+                            if (!autoReconnecting) stream?.send(text)
+                        }
                         // agy scrolls more lines per wheel tick than plain shells; double the drag threshold when scrolling live.
                         val agyLiveScroll = com.makefunstuff.herdr.core.chat.AgySettings.supports(pane?.agent) && (scrollHost || core != null)
                         v.scrollScale = if (agyLiveScroll) 2f else 1f

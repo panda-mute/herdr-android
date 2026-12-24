@@ -1,5 +1,7 @@
 package com.makefunstuff.herdr.ui.agents
 
+import com.makefunstuff.herdr.ui.design.RunningMark
+import com.makefunstuff.herdr.ui.design.breathing
 import androidx.compose.ui.graphics.RectangleShape
 
 import com.makefunstuff.herdr.ui.theme.Mono
@@ -8,11 +10,6 @@ import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.LocalVoiceMessages
 import com.makefunstuff.herdr.ui.common.VoiceMessage
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.compositeOver
@@ -28,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -111,8 +108,8 @@ sealed interface ChatRow {
     data class Info(override val key: String, val text: String) : ChatRow
     /** When a turn started: `10:05`, or `Oct 16, 09:12` on another day. */
     data class Time(override val key: String, val text: String) : ChatRow
-    /** A turn's work header: "Worked for 2m 36s · 1 edit · 1 command", tapped to fold or open; under [time], when the turn started. */
-    data class Head(val turn: String, val title: String, val summary: String, val failed: Int, val live: Live?, val open: Boolean, val time: String? = null) : ChatRow {
+    /** A turn's work header: "Worked for 2m 36s · 1 edit · 1 command", tapped to fold or open; under [time], when the turn started. [since]: a turn at work counts its time from here ([LocalChatClock]). */
+    data class Head(val turn: String, val title: String, val summary: String, val failed: Int, val live: Live?, val open: Boolean, val time: String? = null, val since: Long? = null) : ChatRow {
         override val key get() = "head/$turn"
     }
 
@@ -135,6 +132,16 @@ sealed interface ChatRow {
     /** A row that counts as a new message while the reader is scrolled up. */
     val isMessage: Boolean get() = (this is User && !pending && !queued) || (this is Agent && !quiet)
 }
+
+/**
+ * The time on the machine's clock, ticking each second while its agent works. Only the words that count
+ * read it: were the rows made of it, the whole chat would be built and laid out again every second.
+ */
+val LocalChatClock = staticCompositionLocalOf<(() -> Long)?> { null }
+
+/** How long a turn that started [at] has worked. */
+private fun workingFor(at: Long, now: Long): String =
+    if (at > 0 && now > at) "Working for ${ChatTurns.duration(now - at)}" else "Working…"
 
 /**
  * The rows of [turns]: what you said, when the turn started, its work under a header (open while it
@@ -162,10 +169,10 @@ fun chatRows(
             val open = opened[turn.key] ?: (running != null || turn.keepsOpen)
             val title = when {
                 running == ChatRow.Live.Blocked -> "Needs you"
-                running != null -> if (turn.at > 0 && now > turn.at) "Working for ${ChatTurns.duration(now - turn.at)}" else "Working…"
+                running != null -> workingFor(turn.at, now)
                 else -> turn.took?.let { "Worked for ${ChatTurns.duration(it)}" } ?: "Worked"
             }
-            rows += ChatRow.Head(turn.key, title, turn.counts.summary, turn.failed, running, open, started)
+            rows += ChatRow.Head(turn.key, title, turn.counts.summary, turn.failed, running, open, started, turn.at.takeIf { running == ChatRow.Live.Working })
             changes[turn.key]?.takeIf { it.isNotEmpty() }?.let { diffs ->
                 val changesRow = ChatRow.Changes(turn.key, diffs, opened["changes/${turn.key}"] == true)
                 rows += changesRow
@@ -266,14 +273,6 @@ fun ChatRowView(row: ChatRow, onToggle: (ChatRow.Head) -> Unit = {}, onThought: 
     }
 }
 
-/** A pulse for what runs now, as the working dot breathes. */
-@Composable
-private fun pulse(): Float {
-    val pulse = rememberInfiniteTransition(label = "thinking")
-    val alpha by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "alpha")
-    return alpha
-}
-
 /** The start of a thought's own column: its rows hang off a hairline there, as a quote does. */
 private val THOUGHT_INDENT = 22.dp
 
@@ -296,7 +295,7 @@ private fun ThoughtHead(row: ChatRow.Thought, onToggle: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                Icon(HerdrIcons.Brain, null, Modifier.size(14.dp).alpha(if (row.live) pulse() else 1f), tint = if (row.live) c.working else c.faint)
+                Icon(HerdrIcons.Brain, null, if (row.live) Modifier.size(14.dp).breathing() else Modifier.size(14.dp), tint = if (row.live) c.working else c.faint)
             }
             Spacer(Modifier.width(6.dp))
             Text(
@@ -347,7 +346,7 @@ private fun ThinkingLine() {
     val c = Herdr.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.xs, vertical = 4.dp)) {
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-            Icon(HerdrIcons.Brain, null, Modifier.size(14.dp).alpha(pulse()), tint = c.working)
+            Icon(HerdrIcons.Brain, null, Modifier.size(14.dp).breathing(), tint = c.working)
         }
         Spacer(Modifier.width(6.dp))
         Text("Thinking…", style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
@@ -515,7 +514,7 @@ private fun ToolRow(tool: ChatItem.Tool, line: ToolLine?) {
 private fun ToolStateIcon(state: ToolState) {
     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
         when (state) {
-            ToolState.Running -> CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.5.dp, color = Herdr.colors.working)
+            ToolState.Running -> RunningMark(Herdr.colors.working)
             ToolState.Done -> Icon(HerdrIcons.Check, "Done", Modifier.size(16.dp), tint = Herdr.colors.done)
             ToolState.Failed -> Icon(HerdrIcons.X, "Failed", Modifier.size(16.dp), tint = Herdr.colors.red)
         }
@@ -523,17 +522,18 @@ private fun ToolStateIcon(state: ToolState) {
 }
 
 private fun displayName(name: String): String = when (name.lowercase()) {
-    "bash", "shell", "exec_command", "exec" -> "Run"
-    "read", "view" -> "Read"
-    "edit", "multiedit", "apply_patch", "str_replace_based_edit_tool" -> "Edit"
-    "write" -> "Write"
-    "grep", "glob", "find", "rg" -> "Search"
+    "bash", "shell", "exec_command", "exec", "run_command" -> "Run"
+    "read", "view", "read_file", "view_file" -> "Read"
+    "edit", "multiedit", "apply_patch", "str_replace_based_edit_tool", "edit_file" -> "Edit"
+    "write", "write_file" -> "Write"
+    "grep", "glob", "find", "rg", "grep_search", "find_by_name" -> "Search"
     "webfetch", "fetch" -> "Fetch"
-    "websearch", "web search", "web.search" -> "Web"
-    "task", "agent" -> "Agent"
-    "todowrite", "todo", "update_plan" -> "Plan"
-    "askuserquestion" -> "Ask"
+    "websearch", "web search", "web.search", "search_web" -> "Web"
+    "task", "agent", "invoke_subagent" -> "Agent"
+    "todowrite", "todo", "update_plan", "update_steps" -> "Plan"
+    "askuserquestion", "ask_question" -> "Ask"
     "subagenthandback" -> "Report"
+    "manage_task" -> "Task"
     else -> name.substringAfterLast("__").substringAfterLast('.').replaceFirstChar { it.uppercase() }.take(18)
 }
 
@@ -544,10 +544,8 @@ private fun looksLikeCode(text: String) = text.startsWith("/") || text.startsWit
 /** "Working…" with a breathing dot, under the newest message. */
 @Composable
 fun WorkingLine(activity: String?) {
-    val pulse = rememberInfiniteTransition(label = "working")
-    val alpha by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "alpha")
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        StatusDot(Herdr.colors.working, Modifier.alpha(alpha), size = 8)
+        StatusDot(Herdr.colors.working, Modifier.breathing(), size = 8)
         Spacer(Modifier.width(Space.s))
         Text(
             activity?.let { "Working · $it" } ?: "Working…",
@@ -597,26 +595,13 @@ private fun TurnHead(head: ChatRow.Head, onToggle: () -> Unit) {
         ) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when (head.live) {
-                    ChatRow.Live.Working -> {
-                        val pulse = rememberInfiniteTransition(label = "working")
-                        val alpha by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "alpha")
-                        StatusDot(c.working, Modifier.alpha(alpha), size = 8)
-                    }
+                    ChatRow.Live.Working -> StatusDot(c.working, Modifier.breathing(), size = 8)
                     ChatRow.Live.Blocked -> StatusDot(c.red, size = 8)
                     null -> Icon(if (head.open) HerdrIcons.ChevronDown else HerdrIcons.ChevronRight, null, Modifier.size(16.dp), tint = c.faint)
                 }
             }
             Spacer(Modifier.width(Space.s))
-            Text(
-                head.title,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (head.live != null) FontWeight.Medium else FontWeight.Normal,
-                color = when (head.live) {
-                    ChatRow.Live.Working -> c.working
-                    else -> c.muted
-                },
-                maxLines = 1,
-            )
+            HeadTitle(head)
             if (head.summary.isNotEmpty()) {
                 Text(
                     " · ${head.summary}",
@@ -632,6 +617,22 @@ private fun TurnHead(head: ChatRow.Head, onToggle: () -> Unit) {
             }
         }
     }
+}
+
+/** The header's words, on their own: the only part of the chat that is composed again as the seconds pass. */
+@Composable
+private fun HeadTitle(head: ChatRow.Head) {
+    val clock = LocalChatClock.current
+    Text(
+        if (head.since != null && clock != null) workingFor(head.since, clock()) else head.title,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = if (head.live != null) FontWeight.Medium else FontWeight.Normal,
+        color = when (head.live) {
+            ChatRow.Live.Working -> Herdr.colors.working
+            else -> Herdr.colors.muted
+        },
+        maxLines = 1,
+    )
 }
 
 /**

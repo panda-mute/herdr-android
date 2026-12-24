@@ -77,6 +77,9 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
     private var utf8Need = 0
     private var utf8Code = 0
 
+    /** The last character printed, for REP (`CSI b`), which prints it again; -1 before any. */
+    private var lastPrinted = -1
+
     /** The cell shown at [x], [y]. */
     fun cell(x: Int, y: Int): Cell = row(y)[x]
 
@@ -255,6 +258,8 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
             'E' -> { cursorX = 0; lineFeed() }
             'M' -> reverseIndex()
             'c' -> reset()
+            // A second ESC starts over (Alt+Esc echoes, a sequence cut short): what follows is still one.
+            '\u001B' -> state = State.Escape
             else -> {}
         }
     }
@@ -302,6 +307,7 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
             'X' -> clearCells(cursorY, cursorX, minOf(cols, cursorX + p(ps, 0, 1)))
             'P' -> deleteChars(p(ps, 0, 1))
             '@' -> insertChars(p(ps, 0, 1))
+            'b' -> if (lastPrinted >= 0) repeat(minOf(p(ps, 0, 1), cols * rows)) { print(lastPrinted) }
             'L' -> if (cursorY in scrollTop..scrollBottom) scrollDown(cursorY, scrollBottom, p(ps, 0, 1))
             'M' -> if (cursorY in scrollTop..scrollBottom) scrollUp(cursorY, scrollBottom, p(ps, 0, 1))
             'S' -> scrollUp(scrollTop, scrollBottom, p(ps, 0, 1))
@@ -378,9 +384,10 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
         }
         val row = grid.lines[cursorY]
         // Overwriting half of a wide character clears the other half.
-        if (row[cursorX].isContinuation && cursorX > 0) row[cursorX - 1] = blank()
-        if (cursorX + 1 < cols && row[cursorX + 1].isContinuation && width == 1) row[cursorX + 1] = blank()
-        row[cursorX] = Cell(String(Character.toChars(cp)), fg, bg, attrs)
+        splitWide(row, cursorX)
+        splitWide(row, cursorX + width)
+        row[cursorX] = Cell(if (cp < 0x80) ASCII[cp] else String(Character.toChars(cp)), fg, bg, attrs)
+        lastPrinted = cp
         if (width == 2) {
             row[cursorX + 1] = Cell(Cell.CONTINUATION, fg, bg, attrs)
         }
@@ -420,11 +427,21 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
         wrapPending = false
     }
 
-    private fun blank() = Cell(null, Cell.DEFAULT_COLOR, bg, 0)
+    private fun blank() = if (bg == Cell.DEFAULT_COLOR) Cell.BLANK else Cell(null, Cell.DEFAULT_COLOR, bg, 0)
+
+    /** Blanks both halves of a wide character that starts just before [x], so an edit from [x] on leaves no half behind. */
+    private fun splitWide(row: Array<Cell>, x: Int) {
+        if (x <= 0 || x >= row.size || !row[x].isContinuation) return
+        val b = blank()
+        row[x - 1] = b
+        row[x] = b
+    }
 
     private fun clearCells(y: Int, from: Int, to: Int) {
         val row = grid.lines[y]
         val b = blank()
+        splitWide(row, from)
+        splitWide(row, to)
         for (x in from.coerceAtLeast(0) until to.coerceAtMost(cols)) row[x] = b
     }
 
@@ -458,12 +475,16 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
     private fun deleteChars(n: Int) {
         val row = grid.lines[cursorY]
         val count = minOf(n, cols - cursorX)
+        splitWide(row, cursorX)
+        splitWide(row, cursorX + count)
         for (x in cursorX until cols) row[x] = if (x + count < cols) row[x + count] else blank()
     }
 
     private fun insertChars(n: Int) {
         val row = grid.lines[cursorY]
         val count = minOf(n, cols - cursorX)
+        splitWide(row, cursorX)
+        splitWide(row, cols - count)
         for (x in cols - 1 downTo cursorX) row[x] = if (x - count >= cursorX) row[x - count] else blank()
     }
 
@@ -593,6 +614,11 @@ class TerminalEmulator(cols: Int, rows: Int, val historyLimit: Int = 0) {
             }
             else -> null to 0
         }
+    }
+
+    private companion object {
+        /** One string per ASCII character: most of what is printed. */
+        val ASCII = Array(0x80) { it.toChar().toString() }
     }
 
     private class Grid(val width: Int, val height: Int) {

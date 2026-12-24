@@ -1,13 +1,10 @@
 package com.makefunstuff.herdr.ui.activity
 
+import com.makefunstuff.herdr.ui.design.RunningMark
+import com.makefunstuff.herdr.ui.design.breathing
 import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -449,7 +444,7 @@ private fun StepRow(step: Step, zone: ZoneId, last: Boolean, open: Boolean, onCl
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.padding(start = 6.dp).size(20.dp).background(Herdr.colors.ground, RectangleShape), contentAlignment = Alignment.Center) {
-            if (step.state == StepState.Running) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.5.dp, color = c.working)
+            if (step.state == StepState.Running) RunningMark(c.working)
             else Icon(icon(step), step.kind.label, tint = tint, modifier = Modifier.size(15.dp))
         }
         Spacer(Modifier.width(Space.m))
@@ -621,15 +616,13 @@ private fun EventRow(step: Step, zone: ZoneId, open: Boolean, onClick: () -> Uni
 
 @Composable
 private fun LiveMark() {
-    val pulse = rememberInfiniteTransition(label = "live")
-    val alpha by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
     Row(
         Modifier.padding(horizontal = Space.xs).clip(HerdrShapes.Pill).background(Herdr.colors.tint(Herdr.colors.working))
             .padding(horizontal = Space.s, vertical = 3.dp)
             .semantics { contentDescription = "Live: new steps appear as the agent takes them" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(Herdr.colors.working, Modifier.alpha(alpha), size = 7)
+        StatusDot(Herdr.colors.working, Modifier.breathing(), size = 7)
         Spacer(Modifier.width(5.dp))
         Text("Live", style = MaterialTheme.typography.labelMedium, color = Herdr.colors.working)
     }
@@ -638,7 +631,7 @@ private fun LiveMark() {
 @Composable
 private fun WorkingRow() {
     Row(Modifier.padding(start = 6.dp, top = Space.s), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = Herdr.colors.working)
+        RunningMark(Herdr.colors.working, 14.dp)
         Spacer(Modifier.width(Space.m))
         Text("At work…", style = MaterialTheme.typography.labelMedium, color = Herdr.colors.muted)
     }

@@ -1,10 +1,6 @@
 package com.makefunstuff.herdr.ui.coordinator
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import com.makefunstuff.herdr.ui.design.breathing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -117,10 +112,8 @@ internal fun ChatEmpty(icon: ImageVector, title: String, body: String, action: (
 
 @Composable
 internal fun Working(who: String = "Assistant", doing: String? = null) {
-    val t = rememberInfiniteTransition(label = "working")
-    val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dots")
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Space.xs)) {
-        StatusDot(Herdr.colors.working, Modifier.alpha(a), size = 8)
+        StatusDot(Herdr.colors.working, Modifier.breathing(), size = 8)
         Spacer(Modifier.width(Space.s))
         // Shepherdr's working line: what it does now, in its CLI's words, where it says.
         Text(doing?.takeIf { it.isNotBlank() } ?: "$who is working…", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

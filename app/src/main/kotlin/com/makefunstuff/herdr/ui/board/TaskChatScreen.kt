@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.board
 
+import com.makefunstuff.herdr.ui.design.rememberChatListState
 import com.makefunstuff.herdr.ui.change.ChangeScreenRow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -233,7 +233,7 @@ internal fun TaskChatScreen(
     val th = thread
     val items = remember(th, outgoing, voice.notes) { th?.v2?.let { SpaceChat.items(th.space, it, outgoing, voice.notes, container.clock(), steps = true) }.orEmpty() }
     // A list of its own for each task, so another task opens at its newest too; kept to its newest message (StickToBottom).
-    val list = remember(t.id) { LazyListState() }
+    val list = rememberChatListState(t.id)
     val stick = rememberStickToBottom(list)
     val foot = th?.working == true || problem != null || !th?.v2?.blocked.isNullOrBlank()
     stick.Follow(remember(items) { items.map { it.id } }, content = items to foot)

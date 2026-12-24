@@ -45,6 +45,7 @@ val androidOnly = listOf(
     "com/makefunstuff/herdr/HerdrApp.kt",
     "com/makefunstuff/herdr/data/IdentityStore.kt",
     "com/makefunstuff/herdr/ui/terminal/TerminalView.kt",
+    "com/makefunstuff/herdr/ui/terminal/RowNodes.kt",
     "com/makefunstuff/herdr/ui/common/Attach.kt",
     "com/makefunstuff/herdr/ui/common/CodeScanner.kt",
     "com/makefunstuff/herdr/ui/common/Mic.kt",
@@ -76,6 +77,7 @@ val androidOnly = listOf(
     "com/makefunstuff/herdr/voice/VoiceMic.kt",
     "com/makefunstuff/herdr/change/AndroidThisApp.kt",
     "com/makefunstuff/herdr/ui/change/ScreenShot.kt",
+    "com/makefunstuff/herdr/ui/design/ChatListState.kt",
 )
 
 sourceSets.main {

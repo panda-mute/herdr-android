@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.InputType
 import android.text.Selection
 import android.view.GestureDetector
@@ -16,6 +17,8 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.OverScroller
+import com.makefunstuff.herdr.core.terminal.DrawnRows
 import com.makefunstuff.herdr.core.terminal.TerminalCanvas
 import com.makefunstuff.herdr.core.terminal.TerminalPainter
 import com.makefunstuff.herdr.core.terminal.TerminalPalette
@@ -83,6 +86,7 @@ class TerminalView(context: Context) : View(context) {
 
     /** The theme's colours: ground, text, cursor and ANSI colours, and the selection's fill. */
     fun setColors(palette: TerminalPalette, selection: Int) {
+        if (painter.palette !== palette) drawn.clear()
         painter.palette = palette
         selectionColor = (selection and 0xFFFFFF) or (0x99 shl 24)
         invalidate()
@@ -96,6 +100,17 @@ class TerminalView(context: Context) : View(context) {
     private var panX = 0f
     private var panY = 0f
     private var scrollAccum = 0f
+
+    /** Widths of what isn't plain ASCII, measured once per text size: a fallback font's glyph costs a shaping each time. */
+    private val widths = HashMap<String, Float>()
+    private val boldWidths = HashMap<String, Float>()
+
+    /** The rows as last drawn: a frame draws again those it changed. Null before Android 10, which can't keep them. */
+    private val drawn = DrawnRows()
+    private val nodes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RowNodes() else null
+
+    /** Called for a touch or a key. */
+    var onUsed: () -> Unit = {}
 
     init {
         isFocusable = true
@@ -116,6 +131,9 @@ class TerminalView(context: Context) : View(context) {
     }
 
     private fun updateMetrics() {
+        widths.clear()
+        boldWidths.clear()
+        drawn.clear()
         textPaint.textSize = fontSizePx
         boldPaint.textSize = fontSizePx
         cellW = textPaint.measureText("M")
@@ -147,11 +165,13 @@ class TerminalView(context: Context) : View(context) {
 
     /** Pans to the grid's last line, for a grid taller than the view (the phone's own history). */
     fun panToBottom() {
+        fling.forceFinished(true)
         panY = Float.MAX_VALUE
         invalidate()
     }
 
     fun shiftPanByRows(rows: Int) {
+        fling.forceFinished(true)
         panY += rows * cellH
         invalidate()
     }
@@ -173,22 +193,80 @@ class TerminalView(context: Context) : View(context) {
 
     // ---- Drawing ------------------------------------------------------------------------
 
+    /** Draws again if the emulator changed anything that shows. */
+    fun refresh() {
+        val emu = emulator ?: return
+        val same = synchronized(emu.lock) {
+            clampPan(emu)
+            drawn.upToDate(emu, painter.shown(emu, cellW, cellH, window()))
+        }
+        if (!same) invalidate()
+    }
+
+    /** What shows of the grid, in the grid's own pixels: the desktop's is wider than the phone, its history a thousand lines tall. */
+    private fun window(): TerminalPainter.Window {
+        val dx = Math.round(PAD * density - panX).toFloat()
+        val dy = Math.round(PAD * density - panY).toFloat()
+        return TerminalPainter.Window(-dx, -dy, width - dx, height - dy)
+    }
+
+    // The system lets go of what it drew when the window goes away.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        forgetRows()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        forgetRows()
+    }
+
+    private fun forgetRows() {
+        drawn.clear()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) nodes?.clear()
+    }
+
     override fun onDraw(canvas: Canvas) {
         // Compose draws this view unclipped: the fill and a panned grid would paint over what's above it.
         canvas.clipRect(0, 0, width, height)
         canvas.drawColor(painter.palette.background)
         val emu = emulator ?: return
-        val pad = PAD * density
         synchronized(emu.lock) {
             clampPan(emu)
             canvas.save()
-            canvas.translate(Math.round(pad - panX).toFloat(), Math.round(pad - panY).toFloat())
+            val window = window()
+            canvas.translate(-window.left, -window.top)
             surface.canvas = canvas
             // The selection on the grid's ground, under the text (the painter fills the ground first).
-            painter.paint(emu, surface, cellW, cellH, baseline) { drawSelection(canvas, emu) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && nodes != null && canvas.isHardwareAccelerated) {
+                val shown = painter.shown(emu, cellW, cellH, window)
+                painter.paintGround(emu, surface, cellW, cellH, shown) { drawSelection(canvas, emu) }
+                paintRows(canvas, emu, shown, nodes)
+                surface.canvas = canvas
+                painter.paintCursor(emu, surface, cellW, cellH)
+            } else {
+                painter.paint(emu, surface, cellW, cellH, baseline, window = window) { drawSelection(canvas, emu) }
+            }
             drawComposing(canvas, emu)
             surface.canvas = null
             canvas.restore()
+        }
+    }
+
+    /** The rows that show, those that changed since the last time drawn anew. [cellH] is whole pixels, so every row starts on one. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun paintRows(canvas: Canvas, emu: TerminalEmulator, shown: TerminalPainter.Shown, nodes: RowNodes) {
+        nodes.ensure(drawn.begin(emu, shown))
+        val gridWidth = Math.ceil((emu.cols * cellW).toDouble()).toInt()
+        for (y in shown.firstRow until shown.endRow) {
+            val place = drawn.place(y)
+            if (drawn.take(emu, y, shown) || !nodes.has(place)) {
+                nodes.record(place, (y * cellH).toInt(), gridWidth, cellH.toInt()) { row ->
+                    surface.canvas = row
+                    painter.paintRow(emu, y, surface, 0f, cellH, cellW, cellH, baseline, shown)
+                }
+            }
+            nodes.draw(place, canvas)
         }
     }
 
@@ -198,6 +276,15 @@ class TerminalView(context: Context) : View(context) {
         val maxY = max(0f, emu.rows * cellH + 2 * pad - height)
         panX = panX.coerceIn(0f, maxX)
         panY = panY.coerceIn(0f, maxY)
+    }
+
+    private fun widthOf(text: String, bold: Boolean): Float {
+        // The face is monospaced: a plain character is a cell.
+        if (text.length == 1 && text[0] < '\u007F') return cellW
+        val known = if (bold) boldWidths else widths
+        known[text]?.let { return it }
+        if (known.size >= MAX_WIDTHS) known.clear()
+        return (if (bold) boldPaint else textPaint).measureText(text).also { known[text] = it }
     }
 
     private val painter = TerminalPainter()
@@ -230,12 +317,14 @@ class TerminalView(context: Context) : View(context) {
         override fun drawText(text: String, x: Float, baseline: Float, maxWidth: Float, argb: Int, bold: Boolean, italic: Boolean) {
             val paint = if (bold) boldPaint else textPaint
             paint.color = argb
-            paint.textSkewX = if (italic) -0.2f else 0f
             // Symbols the monospace font lacks come from wider fallback fonts; squeeze them into the cell.
-            val w = paint.measureText(text)
-            paint.textScaleX = if (w > maxWidth * 1.05f && w > 0f) maxWidth / w else 1f
+            val w = widthOf(text, bold)
+            val squeezed = w > maxWidth * 1.05f && w > 0f
+            if (italic) paint.textSkewX = -0.2f
+            if (squeezed) paint.textScaleX = maxWidth / w
             canvas?.drawText(text, x, baseline, paint)
-            paint.textScaleX = 1f
+            if (squeezed) paint.textScaleX = 1f
+            if (italic) paint.textSkewX = 0f
         }
     }
 
@@ -250,7 +339,39 @@ class TerminalView(context: Context) : View(context) {
         }
     })
 
+    /** A flick across a grid larger than the view (the history, a desktop-size pane) keeps going, as lists do. */
+    private val fling = OverScroller(context)
+
+    override fun computeScroll() {
+        if (!fling.computeScrollOffset()) return
+        panX = fling.currX.toFloat()
+        panY = fling.currY.toFloat()
+        postInvalidateOnAnimation()
+    }
+
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean {
+            fling.forceFinished(true)
+            return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            val emu = emulator ?: return true
+            if (fitToView || selecting || scaleDetector.isInProgress) return true
+            val pad = PAD * density
+            val maxX = max(0f, emu.cols * cellW + 2 * pad - width)
+            val maxY = max(0f, emu.rows * cellH + 2 * pad - height)
+            // Along the way the finger went: a flick down the history doesn't slide it sideways.
+            val across = abs(velocityX) > abs(velocityY)
+            fling.fling(
+                panX.toInt(), panY.toInt(),
+                if (across) -velocityX.toInt() else 0, if (across) 0 else -velocityY.toInt(),
+                0, maxX.toInt(), 0, maxY.toInt(),
+            )
+            postInvalidateOnAnimation()
+            return true
+        }
+
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val cell = cellAt(e.x, e.y)
             if (cell == null) {
@@ -301,6 +422,7 @@ class TerminalView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        onUsed()
         scaleDetector.onTouchEvent(event)
         gestures.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP) scrollAccum = 0f
@@ -494,6 +616,7 @@ class TerminalView(context: Context) : View(context) {
 
     companion object {
         private const val PAD = 4f
+        private const val MAX_WIDTHS = 4096
     }
 }
 
