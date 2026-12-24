@@ -541,9 +541,13 @@ class HerdrPushTest {
             fun agents(status: String) = File(fake, "snapshot.json").writeText(
                 """{"result":{"snapshot":{"agents":[{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"t1","agent":"claude","name":"api","agent_status":"$status","state_change_seq":4}]}}}""",
             )
+            // Whoever runs the tests may be typing in a herdr of their own: this machine lists no terminals.
+            val quiet = File(dir, "quiet").apply { mkdirs() }
+            File(quiet, "ps").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
             agents("working")
             val state = File(dir, "state")
             val env = mapOf(
+                "PATH" to quiet.path + File.pathSeparator + System.getenv("PATH"),
                 "HOME" to dir.path, "FAKE" to fake.path, "HERDR_PUSH_HOME" to state.path, "HERDR_PUSH_HEALTH_EVERY" to "0",
                 "HERDR_PUSH_SCREEN" to "unlocked",
             )

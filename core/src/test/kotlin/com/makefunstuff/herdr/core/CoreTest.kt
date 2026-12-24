@@ -394,6 +394,11 @@ class KeyBackupTest {
         return out
     }
 
+    /** ssh-keygen refuses a key others may read, or write, as a umask of 002 lets the group. */
+    private fun ownerOnly(key: File) {
+        java.nio.file.Files.setPosixFilePermissions(key.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+    }
+
     private fun tempKey(): File = File.createTempFile("herdr-key", "").also { it.delete(); it.deleteOnExit() }
 
     @Test
@@ -424,14 +429,12 @@ class KeyBackupTest {
         val id = KeyGen.ed25519("herdr-android@Pixel")
         val file = tempKey()
         file.writeText(KeyExport.encrypted(id, "correct horse"))
-        file.setReadable(false, false)
-        file.setReadable(true, true)
+        ownerOnly(file)
         val public = keygen("-y", "-P", "correct horse", "-f", file.path).trim()
         assertEquals(blob(id.publicKeyLine), blob(public))
         val plain = tempKey()
         plain.writeText(id.privateKeyPem)
-        plain.setReadable(false, false)
-        plain.setReadable(true, true)
+        ownerOnly(plain)
         assertEquals(id.publicKeyLine, keygen("-y", "-f", plain.path).trim())
     }
 
@@ -443,8 +446,7 @@ class KeyBackupTest {
         val id = KeyImport.fromPrivateKey(file.readText(), "x")
         val backup = tempKey()
         backup.writeText(KeyExport.encrypted(id, "pass phrase"))
-        backup.setReadable(false, false)
-        backup.setReadable(true, true)
+        ownerOnly(backup)
         assertEquals(blob(id.publicKeyLine), blob(keygen("-y", "-P", "pass phrase", "-f", backup.path).trim()))
         assertEquals(id.publicKeyLine, KeyImport.fromPrivateKey(backup.readText(), "y", "pass phrase").publicKeyLine)
     }
