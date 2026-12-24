@@ -8,6 +8,7 @@ import com.makefunstuff.herdr.core.api.AgentStatus
 import com.makefunstuff.herdr.core.host.HostSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -169,12 +171,13 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
         } catch (_: Throwable) {
             return
         }
-        _state.update { s ->
-            s.copy(
-                prompt = (if (agy) AgySettings.prompt(visible) else BlockedPrompt.parse(visible))?.let { AskedQuestions.fill(it, s.items) },
-            )
-        }
+        val prompt = promptOn(visible, agy)
+        _state.update { s -> s.copy(prompt = prompt?.let { AskedQuestions.fill(it, s.items) }) }
     }
+
+    /** The question [screen] asks, read off the main thread: agy's screen is read every second or so for as long as its chat is open. */
+    private suspend fun promptOn(screen: String, agy: Boolean): BlockedPrompt? =
+        withContext(Dispatchers.Default) { if (agy) AgySettings.prompt(screen) else BlockedPrompt.parse(screen) }
 
     private suspend fun followTranscript() {
         host.state
@@ -335,10 +338,11 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                     val api = host.awaitAgent(paneId, 10_000)
                     val visible = if (blocked || agy) api.read(paneId, lines = 80, visible = true) else null
                     val recent = if (source == Source.Screen) api.read(paneId, lines = 200, visible = false) else null
+                    val prompt = visible?.let { promptOn(it, agy) }
                     _state.update { s ->
                         s.copy(
                             screen = (recent ?: visible ?: s.screen).trimEnd(),
-                            prompt = visible?.let { if (agy) AgySettings.prompt(it) else BlockedPrompt.parse(it) }?.let { AskedQuestions.fill(it, s.items) },
+                            prompt = prompt?.let { AskedQuestions.fill(it, s.items) },
                             pending = if (source == Source.Screen && recent != null) SentMatch.unconfirmed(s.pending) { p -> SentMatch.slid(p, SentMatch.countOnScreen(p.text, recent), System.currentTimeMillis()) } else s.pending,
                         )
                     }

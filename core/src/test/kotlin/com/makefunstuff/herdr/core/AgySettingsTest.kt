@@ -85,8 +85,9 @@ Keyboard: ↑/↓ Navigate  enter Save  esc Cancel
     }
     @Test fun requestCountsDoNotInventContextWindowOrAccumulateReplays() {
         val t = AgyTranscript()
-        val record = """{"step_index":1,"type":"PLANNER_RESPONSE","model":"claude-sonnet-5-5","input_tokens":10000,"cache_read_tokens":9000,"output_tokens":120}"""
+        val record = """{"step_index":1,"type":"PLANNER_RESPONSE","model":"claude-sonnet-5-5","input_tokens":1000,"cache_read_tokens":9000,"output_tokens":120}"""
         t.feed(record); t.feed(record)
+        // agy counts what came from the cache apart: the request filled both.
         assertEquals(10000L, t.use?.used)
         assertEquals(9000L, t.use?.cacheReadTokens)
         assertEquals(120L, t.use?.outputTokens)

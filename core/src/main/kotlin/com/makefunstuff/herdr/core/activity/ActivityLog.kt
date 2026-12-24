@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.core.activity
 
+import com.makefunstuff.herdr.core.chat.CodexCalls
 import com.makefunstuff.herdr.core.chat.ToolSummary
 import com.makefunstuff.herdr.core.chat.arr
 import com.makefunstuff.herdr.core.chat.bool
@@ -90,6 +91,15 @@ abstract class ActivityLog(private val prefix: String = "") {
         version++
     }
 
+    /** [s] in the place of step [old] (a call shown while it ran, now told in full), or as a new step when there is none. */
+    protected fun stepFor(old: String, s: Step) {
+        val (t, i) = where.remove(old) ?: return step(s)
+        t.steps[i] = s.copy(id = prefix + s.id)
+        where[s.id] = t to i
+        extend(t, maxOf(s.at, s.end))
+        version++
+    }
+
     protected fun has(id: String): Boolean = id in where
 
     protected fun stepOf(id: String): Step? = where[id]?.let { (t, i) -> t.steps[i] }
@@ -125,6 +135,16 @@ abstract class ActivityLog(private val prefix: String = "") {
 
     private fun settle(t: Building) {
         for (i in t.steps.indices) if (t.steps[i].state == StepState.Running) t.steps[i] = t.steps[i].copy(state = StepState.Done)
+    }
+
+    /** The turns and steps [ids] are no longer in the conversation: you went back to before them. */
+    protected fun drop(ids: Set<String>) {
+        val gone = ids.mapTo(HashSet()) { prefix + it }
+        turns.removeAll { it.id in gone }
+        for (t in turns) if (t.steps.removeAll { it.id in gone }) t.end = maxOf(t.at, t.steps.maxOfOrNull { maxOf(it.at, it.end) } ?: 0)
+        where.clear()
+        for (t in turns) t.steps.forEachIndexed { i, s -> where[s.id.removePrefix(prefix)] = t to i }
+        version++
     }
 
     /** A line came at [at]: the newest turn lasted at least until then. */
@@ -371,13 +391,24 @@ class CodexActivity(prefix: String = "") : ActivityLog(prefix) {
                     finish(id, at, exit != null && exit != 0, exit, payload.str("aggregated_output") ?: payload.str("stdout"))
                 }
             }
-            "response_item" -> if (!itemMode) legacy(payload, at)
+            "response_item" -> if (!itemMode) legacy(payload, at) else pending(payload, at)
             "compacted" -> notice("compact${recordOffset?.let { "@$it" } ?: seq++}", "Conversation compacted", at)
         }
         touch(at)
     }
 
+    private val calls = CodexCalls()
+
+    /** A raw call shown while it runs, until its completed item takes its place ([CodexCalls]). */
+    private fun pending(payload: JsonObject, at: Long) {
+        when (payload.str("type")) {
+            "function_call", "custom_tool_call" -> if (calls.started(payload)) legacy(payload, at)
+            "function_call_output", "custom_tool_call_output" -> if (payload.str("call_id")?.let(calls::returned) == true) legacy(payload, at)
+        }
+    }
+
     private fun item(item: JsonObject, start: Long, end: Long) {
+        calls.completed(item).takeIf { it.isNotEmpty() }?.let(::drop)
         val id = item.str("id") ?: "i${recordOffset?.let { "@$it" } ?: seq++}"
         val failed = item.str("status") == "failed"
         val state = if (failed) StepState.Failed else StepState.Done
@@ -399,7 +430,8 @@ class CodexActivity(prefix: String = "") : ActivityLog(prefix) {
                 val title = if (reads && path != null && types == setOf("read")) {
                     parsed.mapNotNull { it.str("path")?.let(::short) }.joinToString(", ")
                 } else Tools.commandTitle(command)
-                step(
+                stepFor(
+                    id,
                     Step(
                         id, kind, title, start, end, if (failed || (exit != null && exit != 0)) StepState.Failed else StepState.Done,
                         exit = exit, detail = command, output = Tools.clip(output), path = path, tool = "exec_command",
@@ -414,22 +446,24 @@ class CodexActivity(prefix: String = "") : ActivityLog(prefix) {
                     val path = short(file)
                     val diff = Diffs.codexChange(path, c)
                     val word = when (c.str("type")) { "add" -> "Added "; "delete" -> "Deleted "; else -> "" }
-                    step(Step("$id/$file", StepKind.Edit, word + path, start, end, state, path = path, diff = diff, tool = "apply_patch", note = diff?.let { "+${it.added} −${it.removed}" }))
+                    stepFor(id, Step("$id/$file", StepKind.Edit, word + path, start, end, state, path = path, diff = diff, tool = "apply_patch", note = diff?.let { "+${it.added} −${it.removed}" }))
                 }
             }
             "McpToolCall" -> {
                 val args = item.obj("arguments") ?: JsonObject(emptyMap())
                 val tool = item.str("tool").orEmpty()
-                step(
+                stepFor(
+                    id,
                     Step(
                         id, Tools.kind(tool), "${item.str("server")}: " + ToolSummary.of(tool, args).ifEmpty { tool }, start, end, state,
                         detail = ToolSummary.detail(args), output = Tools.clip(textOf(item.obj("result")?.get("content"))), tool = "${item.str("server")}.$tool",
                     ),
                 )
             }
-            "WebSearch" -> step(Step(id, StepKind.Web, item.str("query").orEmpty().ifEmpty { "Searched the web" }, start, end, state, tool = "web_search"))
-            "ImageView" -> item.str("path")?.let { step(Step(id, StepKind.Read, short(it), start, end, state, path = short(it), tool = "view_image")) }
-            "TodoList", "Plan", "PlanUpdate" -> step(
+            "WebSearch" -> stepFor(id, Step(id, StepKind.Web, item.str("query").orEmpty().ifEmpty { "Searched the web" }, start, end, state, tool = "web_search"))
+            "ImageView" -> item.str("path")?.let { stepFor(id, Step(id, StepKind.Read, short(it), start, end, state, path = short(it), tool = "view_image")) }
+            "TodoList", "Plan", "PlanUpdate" -> stepFor(
+                id,
                 Step(
                     id, StepKind.Plan, "Updated the plan", start, end,
                     detail = (item.arr("items") ?: item.arr("plan")).orEmpty().filterIsInstance<JsonObject>().joinToString("\n") {

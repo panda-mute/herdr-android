@@ -17,7 +17,7 @@ object Tools {
         "patch", "replace", "str_replace_based_edit_tool",
     )
     private val WEB = setOf("webfetch", "websearch", "web_search", "web_fetch", "fetch", "browser", "web", "search_web", "web search")
-    private val PLAN = setOf("todowrite", "todo", "update_plan", "exitplanmode", "enterplanmode", "plan", "todo_write")
+    private val PLAN = setOf("todowrite", "todo", "update_plan", "exitplanmode", "enterplanmode", "plan", "todo_write", "update_steps")
     private val SHELL = setOf("bash", "shell", "exec_command", "exec", "run", "terminal", "monitor", "bashoutput", "killshell", "local_shell", "unified_exec", "write_stdin", "container.exec")
 
     fun kind(tool: String, command: String? = null): StepKind {

@@ -83,6 +83,11 @@ abstract class Transcript {
         version++
     }
 
+    /** Items [ids] are no longer in the conversation: you went back to before them. */
+    protected fun drop(ids: Set<String>) {
+        if (ids.isNotEmpty() && entries.keys.removeAll(ids)) version++
+    }
+
     /** Reasoning [text] as item [id], when there is any: a model that keeps it to itself leaves an empty block. */
     protected fun thought(id: String, text: String?) {
         text?.trim()?.takeIf { it.isNotEmpty() }?.let { put(ChatItem.Reasoning(id, it)) }
@@ -342,12 +347,23 @@ class CodexTranscript : Transcript() {
                 }
                 if (model != null || effort != null) model(model, effort)
             }
-            "response_item" -> if (!itemMode) legacyCall(payload)
+            "response_item" -> if (!itemMode) legacyCall(payload) else pendingCall(payload)
             "compacted" -> put(ChatItem.Notice("compact${recordOffset?.let { "@$it" } ?: seq++}", "Conversation compacted"))
         }
     }
 
+    private val calls = CodexCalls()
+
+    /** A raw call shown while it runs, until its completed item takes its place ([CodexCalls]). */
+    private fun pendingCall(payload: JsonObject) {
+        when (payload.str("type")) {
+            "function_call", "custom_tool_call" -> if (calls.started(payload)) legacyCall(payload)
+            "function_call_output", "custom_tool_call_output" -> if (payload.str("call_id")?.let(calls::returned) == true) legacyCall(payload)
+        }
+    }
+
     private fun item(item: JsonObject) {
+        drop(calls.completed(item))
         val id = item.str("id") ?: "i${recordOffset?.let { "@$it" } ?: seq++}"
         val failed = item.str("status") == "failed"
         val state = if (failed) ToolState.Failed else ToolState.Done

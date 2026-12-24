@@ -39,7 +39,8 @@ class AgyTest {
         t.feed("""{"step_index":3,"type":"GENERIC","status":"DONE","created_at":"2026-12-10T10:00:03Z","content":"Standalone notice"}""")
         val tools = t.items().filterIsInstance<ChatItem.Tool>()
         assertEquals(listOf("/tmp/a.kt", "/tmp/b.kt"), tools.map { it.summary })
-        assertTrue(tools.all { it.state == ToolState.Running })
+        // The turn moved on without their results: nothing runs any more.
+        assertTrue(tools.all { it.state == ToolState.Done })
         assertEquals(listOf("Standalone notice"), t.items().filterIsInstance<ChatItem.Notice>().map { it.text })
         val firstTurn = ChatTurns.of(t.items(), act.turns()).first()
         assertEquals(1, firstTurn.counts.reads)
