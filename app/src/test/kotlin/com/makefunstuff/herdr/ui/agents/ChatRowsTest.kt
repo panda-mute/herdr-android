@@ -38,6 +38,17 @@ class ChatRowsTest {
         assertTrue(r.none { it is ChatRow.Tools })
     }
 
+    @Test fun findKnowsTheRowAnItemIsInAndThatAFoldHidesIt() {
+        val turns = listOf(turn("u1", 1_000, 157_000))
+        fun row(id: String, opened: Map<String, Boolean> = emptyMap()) = rows(turns, opened = opened).firstOrNull { it.holds(id) }?.key
+        assertEquals("u1", row("u1"))
+        assertEquals("u1/a", row("u1/a"))
+        assertEquals(null, row("u1/t"))
+        assertEquals("tools/u1/t", row("u1/t", mapOf("u1" to true)))
+        // A message on its way is counted from 0, not by the transcript's ids.
+        assertFalse(ChatRow.User(ChatItem.User("0", "x"), pending = true).holds("0"))
+    }
+
     @Test fun aSettledTurnFoldsItsWorkAndKeepsItsAnswerOut() {
         val r = rows(listOf(turn("u1", 1_000, 157_000, failed = 1)))
         assertEquals(listOf("u1", "head/u1", "u1/a"), r.map { it.key })

@@ -61,9 +61,12 @@ object Held {
     fun ready(status: AgentStatus): Boolean = status == AgentStatus.Idle || status == AgentStatus.Done
 }
 
-/** The quick replies over the composer: one tap sends one. Off until turned on in Settings. */
+/**
+ * The quick replies over the composer: one tap sends one. Off until turned on in Settings. [offers]:
+ * what the agent offered to do shows there too ([Offers]), to put in the message box.
+ */
 @Serializable
-data class QuickReplies(val on: Boolean = false, val replies: List<String> = DEFAULT) {
+data class QuickReplies(val on: Boolean = false, val replies: List<String> = DEFAULT, val offers: Boolean = true) {
     /** The replies to show: trimmed, none empty, each once. */
     val shown: List<String> get() = clean(replies)
 

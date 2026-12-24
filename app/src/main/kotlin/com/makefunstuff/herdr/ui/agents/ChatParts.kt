@@ -65,7 +65,12 @@ import androidx.compose.ui.semantics.semantics
 import com.makefunstuff.herdr.core.chat.SentMatch
 import com.makefunstuff.herdr.core.host.Images
 import com.makefunstuff.herdr.ui.images.MessageImages
+import androidx.compose.ui.text.AnnotatedString
 import com.makefunstuff.herdr.ui.common.CodeBlock
+import com.makefunstuff.herdr.ui.common.FoundText
+import com.makefunstuff.herdr.ui.common.LocalFindMark
+import com.makefunstuff.herdr.ui.common.isIn
+import com.makefunstuff.herdr.ui.common.marked
 import com.makefunstuff.herdr.ui.common.MarkdownText
 import com.makefunstuff.herdr.ui.common.StatusDot
 import com.makefunstuff.herdr.ui.design.BubbleShape
@@ -361,6 +366,8 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean, queued: Boolean = 
     // Pictures the agent keeps itself are counted under the words, not named in them as Claude Code's `[Image #1]`.
     val text = remember(item.text, item.images) { if (item.images > 0) SentMatch.withoutMarks(split.text) else split.text }
     val long = text.length > 600 || text.count { it == '\n' } > 12
+    // Found in it: all of it shows, as the words may be past the fold.
+    val found = LocalFindMark.current.isIn(text)
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
         // Your turn: a neutral raised card (`.chat-turn-user`), never a wall of colour.
         Surface(
@@ -373,10 +380,10 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean, queued: Boolean = 
             Column(Modifier.padding(horizontal = Space.l, vertical = Space.m)) {
                 if (split.paths.isNotEmpty()) MessageImages(split.paths, Modifier.padding(bottom = if (text.isEmpty()) 0.dp else Space.s))
                 if (text.isNotEmpty()) SelectionContainer {
-                    Text(
-                        text,
+                    FoundText(
+                        remember(text) { AnnotatedString(text) }, found,
                         style = MaterialTheme.typography.bodyLarge,
-                        maxLines = if (long && !expanded) 10 else Int.MAX_VALUE,
+                        maxLines = if (long && !expanded && !found) 10 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -387,7 +394,7 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean, queued: Boolean = 
                         modifier = Modifier.padding(top = 4.dp).alpha(0.7f),
                     )
                 }
-                if (long) {
+                if (long && !found) {
                     Text(
                         if (expanded) "Show less" else "Show more",
                         style = MaterialTheme.typography.labelMedium,
@@ -423,7 +430,9 @@ private fun NoticeLine(text: String) {
 @Composable
 private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) {
     var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
-    val hidden = if (showAll || tools.size <= 4) 0 else tools.size - 3
+    val find = LocalFindMark.current
+    // The earlier calls show when the words being found are in one of them.
+    val hidden = if (showAll || tools.size <= 4 || (find != null && tools.dropLast(3).any { find.isIn(it.summary.lineSequence().first()) })) 0 else tools.size - 3
     val line = Herdr.colors.line
     Column(
         Modifier.fillMaxWidth().animateContentSize().drawBehind {
@@ -467,7 +476,7 @@ private fun ToolRow(tool: ChatItem.Tool, line: ToolLine?) {
             Spacer(Modifier.width(Space.s))
             Text(
                 // Opened, the call's own words; an edit's diff names its files whole.
-                if (open && !onlyDiff) tool.summary.lineSequence().firstOrNull().orEmpty() else text,
+                marked(AnnotatedString(if (open && !onlyDiff) tool.summary.lineSequence().firstOrNull().orEmpty() else text), tool.id),
                 style = if (line?.isPath == true || looksLikeCode(text)) CodeStyle.copy(fontSize = 12.sp, lineHeight = 18.sp) else MaterialTheme.typography.bodySmall,
                 color = Herdr.colors.text,
                 maxLines = if (open && !onlyDiff) 4 else 1,

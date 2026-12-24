@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,13 +76,16 @@ fun MarkdownText(
     val codeBackground = Herdr.colors.hover
     val link = Herdr.colors.accent
     val strong = Herdr.colors.strong
+    // Find in chat: the first block that holds the words brings them into view.
+    val find = LocalFindMark.current
+    val firstFound = remember(blocks, find?.query, find?.here) { if (find?.here == true) blocks.firstOrNull { find.isIn(it.words()) } else null }
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (block in blocks) {
                 when (block) {
                     // The web UI's chat headings: h1 18, h2 16, the rest at the reading size, all strong.
-                    is Markdown.Block.Heading -> Text(
-                        block.text.annotated(codeBackground, link, strong),
+                    is Markdown.Block.Heading -> FoundText(
+                        block.text.annotated(codeBackground, link, strong), block === firstFound,
                         style = when (block.level) {
                             1 -> MaterialTheme.typography.headlineSmall
                             2 -> MaterialTheme.typography.titleLarge
@@ -90,7 +94,7 @@ fun MarkdownText(
                         color = strong,
                         modifier = Modifier.padding(top = 4.dp).semantics { heading() },
                     )
-                    is Markdown.Block.Paragraph -> Text(block.text.annotated(codeBackground, link, strong), style = style, color = color)
+                    is Markdown.Block.Paragraph -> FoundText(block.text.annotated(codeBackground, link, strong), block === firstFound, style = style, color = color)
                     is Markdown.Block.ListItem -> Row(Modifier.padding(start = (block.depth * 16).dp), verticalAlignment = Alignment.Top) {
                         if (block.checked != null) {
                             Text(
@@ -104,18 +108,18 @@ fun MarkdownText(
                                 modifier = Modifier.width(if (block.marker == "•") 14.dp else 26.dp),
                             )
                         }
-                        Text(block.text.annotated(codeBackground, link, strong), style = style, color = color, modifier = Modifier.weight(1f))
+                        FoundText(block.text.annotated(codeBackground, link, strong), block === firstFound, style = style, color = color, modifier = Modifier.weight(1f))
                     }
                     is Markdown.Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(Herdr.colors.lineStrong))
-                        Text(
-                            block.text.annotated(codeBackground, link, strong),
+                        FoundText(
+                            block.text.annotated(codeBackground, link, strong), block === firstFound,
                             style = style,
                             color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(start = 10.dp),
                         )
                     }
-                    is Markdown.Block.Code -> CodeBlock(block.text, copyable = true)
+                    is Markdown.Block.Code -> CodeBlock(block.text, copyable = true, found = block === firstFound)
                     is Markdown.Block.Table -> TableBlock(block.rows)
                     Markdown.Block.Rule -> HorizontalDivider(color = Herdr.colors.line, modifier = Modifier.padding(vertical = 4.dp))
                 }
@@ -126,15 +130,13 @@ fun MarkdownText(
 
 /** Code (`.markdown-code`): JetBrains Mono on `--bg-panel` in a hairline box, `--radius-lg`, scrolling sideways; [copyable] adds a copy button. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, copyable: Boolean = false, wrap: Boolean = false) {
+fun CodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, copyable: Boolean = false, wrap: Boolean = false, found: Boolean = false) {
     val context = LocalContext.current
     val shape = RectangleShape
     Box(modifier.fillMaxWidth().clip(shape).background(Herdr.colors.panel).border(1.dp, Herdr.colors.line, shape)) {
-        Text(
-            text,
-            fontFamily = Mono,
-            fontSize = 12.sp,
-            lineHeight = 19.sp,
+        FoundText(
+            remember(text) { AnnotatedString(text) }, found,
+            style = LocalTextStyle.current.copy(fontFamily = Mono, fontSize = 12.sp, lineHeight = 19.sp),
             maxLines = maxLines,
             color = MaterialTheme.colorScheme.onSurface,
             softWrap = wrap,
@@ -172,7 +174,7 @@ private fun TableBlock(rows: List<List<String>>) {
                     for (c in 0 until columns) {
                         if (c > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
                         Text(
-                            row.getOrNull(c).orEmpty(),
+                            marked(AnnotatedString(row.getOrNull(c).orEmpty())),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = if (r == 0) FontWeight.SemiBold else null,
                             color = if (r == 0) Herdr.colors.strong else Color.Unspecified,
@@ -183,6 +185,19 @@ private fun TableBlock(rows: List<List<String>>) {
             }
         }
     }
+}
+
+/** A block's words, for find: what its text shows. */
+private fun Markdown.Block.words(): String {
+    val spans = when (this) {
+        is Markdown.Block.Heading -> text
+        is Markdown.Block.Paragraph -> text
+        is Markdown.Block.ListItem -> text
+        is Markdown.Block.Quote -> text
+        is Markdown.Block.Code -> return text
+        is Markdown.Block.Table, Markdown.Block.Rule -> return ""
+    }
+    return spans.joinToString("") { it.text }
 }
 
 private fun List<Markdown.Span>.annotated(codeBackground: Color, linkColor: Color, strong: Color): AnnotatedString = buildAnnotatedString {

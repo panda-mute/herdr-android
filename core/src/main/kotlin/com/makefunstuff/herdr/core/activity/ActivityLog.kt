@@ -11,6 +11,9 @@ import com.makefunstuff.herdr.core.chat.textOf
 import com.makefunstuff.herdr.core.chat.TranscriptJson
 import com.makefunstuff.herdr.core.code.FileChange
 import kotlinx.serialization.json.JsonArray
+import com.makefunstuff.herdr.core.chat.Branches
+import com.makefunstuff.herdr.core.chat.ClaudeBranches
+import com.makefunstuff.herdr.core.chat.CodexBranches
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -62,8 +65,15 @@ abstract class ActivityLog(private val prefix: String = "") {
     protected var recordOffset: Long? = null
         private set
 
+    /** Where its conversation goes back to an earlier point ([Branches]), as the chat's reader finds it. */
+    internal open val branches: Branches? = null
+    private var line = 0
+    private val born = HashMap<String, Int>()
+
     internal fun feed(obj: JsonObject, offset: Long? = null) {
         recordOffset = offset
+        line++
+        branches?.at(obj, line)?.let { back -> born.filterValues { it > back }.keys.toSet().takeIf { it.isNotEmpty() }?.let(::drop) }
         runCatching { read(obj) }
     }
 
@@ -79,6 +89,7 @@ abstract class ActivityLog(private val prefix: String = "") {
         val reading = Prompts.read(text)
         if (role == null && reading.role != null) role = reading.role
         turns.lastOrNull()?.let { settle(it) }
+        born.putIfAbsent(id, line)
         turns += Building(prefix + id, reading.title, Prompts.unwrap(text), reading.origin, at, at, model)
         version++
     }
@@ -86,6 +97,7 @@ abstract class ActivityLog(private val prefix: String = "") {
     protected fun step(s: Step) {
         val t = turns.lastOrNull() ?: Building(prefix + "start", "Earlier in this session", "", Origin.Agent, s.at, s.at, model).also { turns += it }
         t.steps += s.copy(id = prefix + s.id)
+        born.putIfAbsent(s.id, line)
         where[s.id] = t to t.steps.lastIndex
         extend(t, maxOf(s.at, s.end))
         version++
@@ -95,6 +107,7 @@ abstract class ActivityLog(private val prefix: String = "") {
     protected fun stepFor(old: String, s: Step) {
         val (t, i) = where.remove(old) ?: return step(s)
         t.steps[i] = s.copy(id = prefix + s.id)
+        born.putIfAbsent(s.id, line)
         where[s.id] = t to i
         extend(t, maxOf(s.at, s.end))
         version++
@@ -139,6 +152,7 @@ abstract class ActivityLog(private val prefix: String = "") {
 
     /** The turns and steps [ids] are no longer in the conversation: you went back to before them. */
     protected fun drop(ids: Set<String>) {
+        born.keys.removeAll(ids)
         val gone = ids.mapTo(HashSet()) { prefix + it }
         turns.removeAll { it.id in gone }
         for (t in turns) if (t.steps.removeAll { it.id in gone }) t.end = maxOf(t.at, t.steps.maxOfOrNull { maxOf(it.at, it.end) } ?: 0)
@@ -190,6 +204,7 @@ internal fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)
  * own file, whose every line is marked as a side chain; a session file skips those.
  */
 class ClaudeActivity(prefix: String = "", private val sidechain: Boolean = false) : ActivityLog(prefix) {
+    override val branches = if (sidechain) null else ClaudeBranches()
     private val inputs = HashMap<String, JsonObject>()
 
     override fun read(o: JsonObject) {
@@ -355,6 +370,7 @@ internal fun todo(status: String?, content: String?): String =
  * (`item_completed`, with their start and end) in recent versions, raw function calls in older ones.
  */
 class CodexActivity(prefix: String = "") : ActivityLog(prefix) {
+    override val branches = CodexBranches()
     private var itemMode = false
     private var seq = 0
 

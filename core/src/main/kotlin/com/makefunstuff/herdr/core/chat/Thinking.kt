@@ -144,61 +144,9 @@ object Thinking {
     }
 
     /** The screen's lines as plain text, each marked italic when most of its letters are. */
-    private fun styled(ansi: String): List<Line> {
-        val out = ArrayList<Line>()
-        val text = StringBuilder()
-        var italic = false
-        var letters = 0
-        var slanted = 0
-        fun end() {
-            out += Line(text.toString(), letters > 0 && slanted * 2 >= letters)
-            text.clear(); letters = 0; slanted = 0
-        }
-        var i = 0
-        while (i < ansi.length) {
-            val c = ansi[i]
-            when {
-                c == '\u001b' && ansi.getOrNull(i + 1) == '[' -> {
-                    var j = i + 2
-                    while (j < ansi.length && ansi[j] !in '@'..'~') j++
-                    if (ansi.getOrNull(j) == 'm') italic = sgr(ansi.substring(i + 2, j), italic)
-                    i = j
-                }
-                c == '\u001b' && ansi.getOrNull(i + 1) == ']' -> {
-                    // An OSC (a link, a title) runs to BEL or ESC \.
-                    var j = i + 2
-                    while (j < ansi.length && ansi[j] != '\u0007' && !(ansi[j] == '\u001b' && ansi.getOrNull(j + 1) == '\\')) j++
-                    i = if (ansi.getOrNull(j) == '\u001b') j + 1 else j
-                }
-                c == '\u001b' -> i++
-                c == '\n' -> end()
-                c == '\r' -> {}
-                else -> {
-                    text.append(c)
-                    if (!c.isWhitespace()) { letters++; if (italic) slanted++ }
-                }
-            }
-            i++
-        }
-        if (text.isNotEmpty()) end()
-        return out
-    }
-
-    /** Italics after the SGR parameters [params], skipping the colours' own numbers (`38;2;r;g;b`). */
-    private fun sgr(params: String, italic: Boolean): Boolean {
-        var on = italic
-        val p = params.split(';', ':').map { it.toIntOrNull() ?: 0 }
-        var k = 0
-        while (k < p.size) {
-            when (p[k]) {
-                0 -> on = false
-                3 -> on = true
-                23 -> on = false
-                38, 48, 58 -> k += when (p.getOrNull(k + 1)) { 2 -> 4; 5 -> 2; else -> 0 }
-            }
-            k++
-        }
-        return on
+    private fun styled(ansi: String): List<Line> = AnsiScreen.lines(ansi).map { l ->
+        val letters = l.text.indices.filter { !l.text[it].isWhitespace() }
+        Line(l.text, letters.isNotEmpty() && letters.count { l.has(it, AnsiScreen.ITALIC) } * 2 >= letters.size)
     }
 
     private val SPACE = Regex("\\s+")

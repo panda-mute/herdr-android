@@ -61,7 +61,11 @@ fun QuickRepliesRow(onOpen: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Quick replies", style = MaterialTheme.typography.titleMedium, color = c.strong)
             Text(
-                if (st.replies.on) "On · ${if (n == 1) "1 reply" else "$n replies"} over an agent's message box" else "Off",
+                when {
+                    st.replies.on -> "On · ${if (n == 1) "1 reply" else "$n replies"} over an agent's message box"
+                    st.replies.offers -> "Only what the agent offers"
+                    else -> "Off"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = c.muted,
             )
@@ -100,6 +104,12 @@ fun QuickRepliesScreen(nav: NavHostController) {
                     detail = "Over an agent's message box while it is empty. One tap sends one; while the agent works it waits with the held messages.",
                     checked = replies.on,
                     onChange = { store.setReplies(replies.copy(on = it)) },
+                )
+                SwitchRow(
+                    "Show what the agent offers",
+                    detail = "When it ends on “Want me to push it?”, a “Push it” you can tap. It goes in the message box for you to send.",
+                    checked = replies.offers,
+                    onChange = { store.setReplies(replies.copy(offers = it)) },
                 )
             }
             QuietCard(padded = true) {

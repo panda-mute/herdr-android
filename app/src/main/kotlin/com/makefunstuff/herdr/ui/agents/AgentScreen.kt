@@ -1,6 +1,13 @@
 package com.makefunstuff.herdr.ui.agents
 
 import com.makefunstuff.herdr.ui.design.rememberChatListState
+import androidx.activity.compose.BackHandler
+import com.makefunstuff.herdr.core.chat.AgentRewind
+import com.makefunstuff.herdr.core.chat.Offers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import com.makefunstuff.herdr.ui.common.LocalFindMark
+import com.makefunstuff.herdr.ui.coordinator.FindBar
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
@@ -392,6 +399,38 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     /** The user messages the chat shows now: a held message's copy among them came before it. */
     fun userIds(): List<String> = state.items.filterIsInstance<com.makefunstuff.herdr.core.chat.ChatItem.User>().map { it.id }
 
+    // Rewind: the agent's own, worked from here. Its screen must be at rest, and its transcript say what you sent.
+    val canRewind = AgentRewind.supports(kind) && host.online && state.source == AgentChat.Source.Transcript &&
+        (status == AgentStatus.Idle || status == AgentStatus.Done) && !sending && !heldSending && restartPhase == null && !(onCore && kind == "codex")
+    var rewindSheet by remember { mutableStateOf(false) }
+    var rewinding by remember { mutableStateOf(false) }
+    fun rewind(points: List<ChatItem.User>, index: Int, code: Boolean) {
+        if (rewinding || !canRewind) return
+        rewinding = true
+        scope.launch {
+            // To its end also when the chat is closed meanwhile: left halfway, its menu would stay open.
+            withContext(NonCancellable) {
+                runCatching { AgentRewind.run(session.awaitAgent(paneId), paneId, kind.orEmpty(), points.map { it.text }, index, code, named = namedAgent) }
+                    .onSuccess { done ->
+                        chat.rewound(points[index].id)
+                        val words = rewindWords(points[index])
+                        if (done.cleared) draft = if (draft.isBlank()) words else words + "\n" + draft
+                        context.toast(
+                            when {
+                                !done.cleared -> "Rewound. The message is still in its box: look at its terminal before you send"
+                                done.codeToo -> "Rewound, files too"
+                                code -> "Rewound. Claude had no file changes to put back"
+                                else -> "Rewound"
+                            },
+                        )
+                    }
+                    .onFailure { context.toast(it.message ?: "The rewind didn't work") }
+            }
+            rewinding = false
+            session.refresh()
+        }
+    }
+
     /** Sends what is typed, or a quick [reply] (the draft and its pictures stay as they are). */
     fun send(reply: String? = null) {
         val typed = reply ?: draft
@@ -399,6 +438,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // The pictures are named in front of what you typed.
         val text = if (reply == null) tray.message(typed) else reply
         if (text.isEmpty() || sending || (reply == null && tray.waiting)) return
+        // Its own command would open a menu in the terminal, which the chat can't show.
+        if (AgentRewind.isCommand(kind, text)) {
+            if (canRewind) { rewindSheet = true; if (reply == null) draft = "" } else context.toast("Rewind once it is done")
+            return
+        }
         // You wrote: what happened while you were away is behind you.
         awayHidden = true
         val at = container.clock()
@@ -585,9 +629,16 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         AwaySummary.of(state.turns, if (since > 0) since + ahead else 0, back + ahead, live != null)
     }?.takeIf { !awayHidden && state.source == AgentChat.Source.Transcript }
 
+    val finder = rememberAgentFinder(chatKey, turns, rows, under = if (workingLine) 1 else 0, loading = state.loadingEarlier, listState, opened)
+    BackHandler(finder.bar.open) { finder.bar.close() }
+
     val imeUp = WindowInsets.isImeVisible
-    // The quick replies, when on: for an empty box, while the agent isn't asking something.
-    val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
+    // The quick replies, when on, and what the agent offered to do once it is done: for an empty box, while the agent isn't asking something.
+    val roomForChips = agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing && !finder.bar.open
+    val offered = remember(turns) { Offers.of(turns) }
+    val offers = if (roomForChips && replies.offers && Held.ready(status) && !sending && held.isEmpty() && onTheWay.isEmpty()) offered else emptyList()
+    val quick = if (roomForChips && replies.on) replies.shown else emptyList()
+    val chips = offers.isNotEmpty() || quick.isNotEmpty()
     val guardState by container.guard.state.collectAsStateWithLifecycle()
     Scaffold(
         containerColor = Herdr.colors.ground,
@@ -616,7 +667,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             if (autoGrant != null && !typing) {
                 AutoApproveStrip(autoGrant, { now }, waiting = status == AgentStatus.Blocked, onOpen = { autoSheet = true }, onStop = { container.autoApprove.stop(autoGrant.key) })
             }
-            away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
+            if (finder.bar.open) FindBar(finder.bar, earlier = if (state.truncated && !state.historyLimitReached) chat::loadEarlier else null)
+            else away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
             ChatSurface(
                 Modifier.weight(1f).fillMaxWidth(),
@@ -707,8 +759,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                 }
                                 if (showKeys) KeyRow(onKeys = { keys(it) })
                                 if (chips) QuickReplyRow(
-                                    replies.shown, onReply = { send(it) },
-                                    onEdit = if (inBubble) null else ({ nav.navigate(Routes.COMPOSER) }),
+                                    quick, onReply = { send(it) },
+                                    onEdit = if (inBubble || quick.isEmpty()) null else ({ nav.navigate(Routes.COMPOSER) }),
+                                    offers = offers, onOffer = { draft = it },
                                 )
                             }
                         }) else null,
@@ -743,7 +796,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                         items(rows.asReversed(), key = { it.key }, contentType = { it::class }) { row ->
                             Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
                                 if (row.key == stick.unread) NewLine()
-                                ChatRowView(row, onEarlier = chat::loadEarlier, onChanges = { opened[it.key] = !it.open }, onToggle = { head -> opened[head.turn] = !head.open }, onThought = { t -> opened[t.key] = !t.open })
+                                CompositionLocalProvider(LocalFindMark provides finder.mark(row)) {
+                                    ChatRowView(row, onEarlier = chat::loadEarlier, onChanges = { opened[it.key] = !it.open }, onToggle = { head -> opened[head.turn] = !head.open }, onThought = { t -> opened[t.key] = !t.open })
+                                }
                             }
                         }
                     } }
@@ -773,6 +828,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
             },
             onTerminal = { menu = false; nav.navigate(Routes.terminal(machineId, paneId)) },
+            onFind = if (state.source != AgentChat.Source.Transcript || state.items.isEmpty()) null else ({ menu = false; finder.bar.open = true }),
+            onRewind = if (canRewind) ({ menu = false; rewindSheet = true }) else null,
             onAutoApprove = if (agent == null || !(auto.on || autoGrant != null)) null else ({ menu = false; autoSheet = true }),
             autoApprove = autoGrant?.let { "On · ${it.left(container.clock())}" } ?: "Off",
             onToggleKeys = { menu = false; showKeys = !showKeys },
@@ -965,6 +1022,17 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         }
     }
     restartPhase?.let { RestartProgress(it, restarting) }
+    if (rewindSheet) {
+        // As they were when it opened: the list doesn't move under the finger.
+        val points = remember { AgentRewind.points(state.items) }
+        val times = remember { state.turns.associate { it.id to it.at } }
+        RewindSheet(
+            kind.orEmpty(), points,
+            time = { times[it.id]?.takeIf { at -> at > 0 }?.let { at -> clock(at - ahead, container.clock(), zone) } },
+            onDismiss = { rewindSheet = false },
+        ) { i, code -> rewindSheet = false; rewind(points, i, code) }
+    }
+    if (rewinding) RewindProgress(kind ?: "the agent")
     TabMenuDialogs(tabMenu)
     if (attachMenu) AttachMenu(attach, tray, online = host.online, onDismiss = { attachMenu = false })
 }

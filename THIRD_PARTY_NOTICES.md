@@ -15,6 +15,9 @@ from other projects, which keep their own licences. They follow.
   glyph for, generated from lucide-react's icon nodes.
 - **herdr** (Apache 2.0): its logo, the app's launcher and notification icon (`app/src/main/res/drawable/ic_launcher_foreground.xml`,
   `ic_notification.xml`) and the README's (`docs/screenshots/icon.webp`). The name and logo are herdr's.
+- **Alma** (MIT): how an agent's offers are read out of its last message
+  (`core/src/main/kotlin/…/core/chat/Offers.kt`) and many of that file's test cases (`OffersTest.kt`), adapted
+  from its Android app (<https://github.com/yetone/alma>, `android-native`).
 - **Gradle wrapper** (Apache 2.0): `gradlew`, `gradlew.bat` and `gradle/wrapper/`, as Gradle generates them.
 
 ## Herdr desktop (workbench)
@@ -23,6 +26,32 @@ The workbench art and theme come from personal-herdr-desktop, whose `NOTICE` say
 that project and released under the Apache License 2.0 (the text is under **herdr** below). Changed: the
 SVGs' pixel rectangles are redrawn as Compose path data; the chip icons are drawn in the app's theme
 colours (their ink, pins and body), and the circuit board in quieter colours of both themes.
+
+## Alma
+
+```
+MIT License
+
+Copyright (c) 2025-2026 yetone
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Geist and Geist Mono
 

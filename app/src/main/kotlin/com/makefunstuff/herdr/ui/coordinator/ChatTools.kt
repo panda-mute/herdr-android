@@ -97,9 +97,12 @@ class ChatFindState {
     val current: String? get() = matches.getOrNull(at)
 
     /** Read [items] again: a new query goes to its newest match, more of the chat keeps the one gone to. */
-    fun update(items: List<SpaceChatItem>, newQuery: Boolean) {
+    fun update(items: List<SpaceChatItem>, newQuery: Boolean) = show(ChatFind.matches(items, query), newQuery)
+
+    /** The matches are [found], oldest first, as another chat's own find read them (an agent's). */
+    fun show(found: List<String>, newQuery: Boolean) {
         val was = current
-        matches = ChatFind.matches(items, query)
+        matches = found
         at = if (!newQuery && was != null && was in matches) matches.indexOf(was) else matches.lastIndex
     }
 

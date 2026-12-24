@@ -58,13 +58,16 @@ Tap an agent to open its chat. It shows the agent's own transcript (Claude Code,
 - Each turn shows its time. File paths are short, and edits show what they changed (`+12 −2`).
 - Coming back after five minutes or more, a **While you were away** card says what happened.
 - If you scroll up while the agent writes, a pill counts the new messages.
+- **Find in chat** (in the chat's **⋯**) looks through your messages, the agent's, and its commands and files. It marks every match; the arrows go to the next one, and open the turn it is folded in. **Search earlier** reads further back. A call's output and the agent's thoughts are not searched.
 - **Activity timeline** (in the chat's **⋯**) lists every step the agent took, by turn: commands, edits, tests and failures, with filters and **Jump to a failure**. It is not available for herdr-core agents.
 
 **Writing**
 
 - A message sent while the agent works is **held** over the composer until the agent is ready. **Send now** sends it at once; **X** drops it. Nothing held goes by itself.
 - **Quick replies** are one-tap chips (*continue*, *run the tests*). Turn them on and edit them in **Settings → Quick replies**.
+- When the agent ends on an offer (*Want me to push it?*, *要不要我顺便更新文档？*), it shows over the message box as **Push it**. A tap puts it in the box for you to look over; you send it. The same settings page turns this off.
 - `/` at the start lists the agent's commands and skills. `@` completes a file in the agent's folder.
+- **Rewind** (in the chat's **⋯**, or `/rewind` in the message box) goes back to before one of your messages in Claude Code, Codex and agy, once the agent is done. The conversation continues from there and your message returns to the box to change. With Claude Code you can put the files it edited back too; Codex and agy leave files as they are. For Codex in herdr-core, use its terminal.
 - The **model pill** beside **+** shows the model and how full its context is. Tap it for details and the machine's usage limits.
 
 **Answering a question**

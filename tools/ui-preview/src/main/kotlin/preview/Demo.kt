@@ -195,6 +195,15 @@ object Demo {
         """{"type": "assistant", "uuid": "00000000-0000-4000-8000-${"%012d".format(uuid)}", "timestamp": "$at", "cwd": "/home/demo/src/herdr-android", """ +
             """"message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "thinking", "thinking": ${kotlinx.serialization.json.JsonPrimitive(text)}, "signature": "sig"}]}}"""
 
+    /** devbox's app agent done, its last words [text]. */
+    fun appTranscriptEnding(text: String): String = appTranscriptDone() +
+        """{"type": "assistant", "uuid": "00000000-0000-4000-8000-000000000900", "timestamp": "2026-10-17T07:43:10.000Z", "cwd": "/home/demo/src/herdr-android", """ +
+        """"message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": ${kotlinx.serialization.json.JsonPrimitive(text)}}]}}""" + "\n"
+
+    /** A reply several screens long, whose only "watchdog" is near its start. */
+    val LONG_REPLY = "**What I checked**\n\nThe watchdog restarts the session when no snapshot came for 45 seconds.\n\n" +
+        (1..28).joinToString("\n") { "$it. Step $it reads the state again and compares it with the card, so the two never tell different times." }
+
     private val THOUGHT_FIX = "The test failed because `HostSessionTest` still builds `HostState` with the old constructor. " +
         "I could give `updatedAt` a default, but then a snapshot without a time would look fresh, which is the bug the user wants to see."
 

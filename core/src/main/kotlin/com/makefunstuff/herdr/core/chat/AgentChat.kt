@@ -39,8 +39,8 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
     enum class Source { Loading, Transcript, Screen }
 
     /** One read of the transcript, as the chat shows it. */
-    private class Read(val items: List<ChatItem>, val truncated: Boolean, val turns: List<Turn>, val use: ModelUse?, val queued: List<String>, val capped: Boolean = false) {
-        val index = ChatIndex(items, turns)
+    private data class Read(val items: List<ChatItem>, val truncated: Boolean, val turns: List<Turn>, val use: ModelUse?, val queued: List<String>, val capped: Boolean = false) {
+        val index by lazy { ChatIndex(items, turns) }
     }
 
     /** Prepared on the transcript reader, once per published batch rather than during composition. */
@@ -153,6 +153,33 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
         }
     }
 
+    /** Went back to before message [from], when the chat ended on [last]: the agent's file keeps both until you say something else. */
+    private class Rewound(val from: String, val last: String)
+
+    @Volatile private var rewound: Rewound? = null
+
+    /** The agent went back to before your message [id] ([AgentRewind]): it and what followed leave the chat at once. */
+    fun rewound(id: String) {
+        rewound = Rewound(id, _state.value.items.lastOrNull()?.id ?: return)
+        _state.update { s ->
+            val (items, turns) = withoutRewound(s.items, s.turns)
+            s.copy(items = items, turns = turns, index = ChatIndex(items, turns), queued = emptyList())
+        }
+    }
+
+    private fun withoutRewound(items: List<ChatItem>, turns: List<Turn>): Pair<List<ChatItem>, List<Turn>> {
+        val r = rewound ?: return items to turns
+        val from = items.indexOfFirst { it.id == r.from }
+        if (from < 0) return items to turns
+        // Something came after all that: it goes on from there, so the agent didn't go back.
+        val last = items.indexOfFirst { it.id == r.last }
+        if (last in 0 until items.lastIndex) {
+            rewound = null
+            return items to turns
+        }
+        return items.take(from) to turns.takeWhile { it.id != r.from }
+    }
+
     /** Takes back a pending copy when the send failed. */
     fun dropPending(text: String) {
         _state.update { s ->
@@ -216,10 +243,14 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
             // The read so far, taken on the reading thread; shown once it has caught up.
             var waiting: Read? = null
             var modelMetadata: ModelUse? = null
-            fun publish(r: Read) {
+            // An earlier page is on its way: any other read done ends the "Loading…" of one asked for while disconnected.
+            val busy = java.util.concurrent.atomic.AtomicBoolean()
+            fun publish(read: Read) {
                 shownFrom = ref
+                val (items, turns) = withoutRewound(read.items, read.turns)
+                val r = if (items.size == read.items.size) read else read.copy(items = items, turns = turns)
                 _state.update { s ->
-                    s.copy(source = Source.Transcript, index = r.index, items = r.items, truncated = r.truncated, loadingEarlier = s.loadingEarlier && fetchPage != null, historyLimitReached = r.capped || bytes >= MAX_HISTORY_BYTES, pending = unseen(s.pending, r.items), turns = r.turns, use = r.use?.let { it.copy(model = it.model ?: modelMetadata?.model, effort = it.effort ?: modelMetadata?.effort) } ?: modelMetadata, queued = r.queued)
+                    s.copy(source = Source.Transcript, index = r.index, items = r.items, truncated = r.truncated, loadingEarlier = s.loadingEarlier && busy.get(), historyLimitReached = r.capped || bytes >= MAX_HISTORY_BYTES, pending = unseen(s.pending, r.items), turns = r.turns, use = r.use?.let { it.copy(model = it.model ?: modelMetadata?.model, effort = it.effort ?: modelMetadata?.effort) } ?: modelMetadata, queued = r.queued)
                 }
             }
             // Past CATCH_UP_MS of reading, whatever the new read has is shown, once it has anything.
@@ -235,6 +266,8 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                     }
                 }
                 fun accept(read: Read) {
+                    // Off the state's update, on the thread that read it.
+                    if (rewound == null) read.index
                     synchronized(lock) {
                         if (!caught && (caughtUp(shown, read.items) || (late && read.items.isNotEmpty()))) caught = true
                         if (caught) publish(read) else waiting = read
@@ -248,21 +281,17 @@ class AgentChat(private val host: HostSession, val paneId: String, private val s
                 val followed = coroutineScope {
                     var paging: Job? = null
                     try {
-                        TranscriptPages.follow(connection, ref, bytes, {
+                        TranscriptPages.follow(connection, ref, if (bytes > TranscriptFollower.TAIL_BYTES) bytes else TranscriptPages.PAGE, {
                             Transcript.forAgent(agent)!!.also { it.activity = ActivityLog.forAgent(agent) }
                         }, ready = { w ->
-                            val busy = java.util.concurrent.atomic.AtomicBoolean()
                             fetchPage = request@{
                                 if (!busy.compareAndSet(false, true)) return@request
                                 paging = launch(kotlinx.coroutines.Dispatchers.IO) {
                                     try {
-                                        val (end, count) = synchronized(w) { w.start to w.nextCount() }
-                                        if (count > 0) {
-                                            val data = TranscriptPages.older(connection, w.token, end, count)
+                                        if (w.start > 0 && !w.capped) {
+                                            val page = TranscriptPages.earlier(connection, w)
                                             synchronized(w) {
-                                                if (!w.capped && w.nextCount() >= count) {
-                                                    w.prepend(data); acceptPage(w)
-                                                }
+                                                if (!w.capped) { w.prepend(page); acceptPage(w) }
                                             }
                                         }
                                     } catch (e: CancellationException) { throw e } catch (_: java.io.IOException) {

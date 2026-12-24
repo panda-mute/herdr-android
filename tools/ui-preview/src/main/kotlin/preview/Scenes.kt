@@ -172,6 +172,18 @@ private fun SceneData.selectTests() {
     }
 }
 
+/** The app agent done, its last words [text]. */
+private fun SceneData.ended(text: String) {
+    host(DEVBOX).snapshot = Demo.devbox(appStatus = "done")
+    host(DEVBOX).transcripts = host(DEVBOX).transcripts + (Demo.APP_SESSION to Demo.appTranscriptEnding(text))
+}
+
+private const val OFFERS = "The card now says when its snapshot was taken, and all 52 tests pass.\n\nWant me to push it? I can also add the same line to the widget."
+
+private fun androidx.compose.ui.test.ComposeUiTest.find(words: String) {
+    settle(); tapLabel("More"); tapExact("Find in chat"); type(words); settle()
+}
+
 /** The quick replies turned on, as they start. */
 private fun SceneData.replies() {
     composer = (composer ?: com.makefunstuff.herdr.data.ComposerStore.State()).copy(replies = com.makefunstuff.herdr.core.chat.QuickReplies(on = true))
@@ -616,6 +628,21 @@ fun scenes(): List<Scene> = listOf(
         host(DEVBOX).snapshot = Demo.devbox(appStatus = "done")
         host(DEVBOX).transcripts = host(DEVBOX).transcripts + (Demo.APP_SESSION to Demo.appTranscriptDone())
     }),
+    // Find in chat: every match marked, the one gone to stronger; one in a folded turn opens it; one near the start
+    // of a reply longer than the screen comes into view itself; nothing found.
+    Scene("chat-find", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended("All green now, snapshot time included.") }, actions = { find("snapshot") }),
+    Scene("chat-find-folded", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended("All green.") }, actions = { find("HostSession.kt") }),
+    Scene("chat-find-long", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended(Demo.LONG_REPLY) }, actions = { find("WATCHDOG") }),
+    Scene("chat-find-none", route = Routes.agent(DEVBOX, APP_AGENT), actions = { find("zebra") }),
+    // What the agent offered to do, over the box; with the quick replies on, before them; tapped, it is in the box to send.
+    Scene("chat-offers", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended(OFFERS) }),
+    Scene("chat-offers-replies", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended(OFFERS); replies() }),
+    Scene("chat-offers-picked", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended(OFFERS) }, actions = { tapExact("Push it") }),
+    // Rewind: which message to go back to before, then what it does (with Claude, the files too); in Codex, words alone.
+    Scene("chat-rewind", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended("All green.") }, actions = { settle(); type("/rewind"); tapLabel("Send"); settle() }),
+    Scene("chat-rewind-ask", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended("All green.") }, actions = { settle(); type("/rewind"); tapLabel("Send"); settle(); tapText("Add pull"); settle() }),
+    Scene("chat-rewind-codex", route = Routes.agent(DEVBOX, SITE_AGENT), actions = { settle(); type("/rewind"); tapLabel("Send"); settle() }),
+    Scene("chat-menu-rewind", route = Routes.agent(DEVBOX, APP_AGENT), setup = { ended("All green.") }, actions = { settle(); tapLabel("More"); settle() }),
     // The agent's reasoning: folded to a line above the answer it led to, opened by a tap; live while it thinks.
     Scene("chat-reasoning", route = Routes.agent(DEVBOX, APP_AGENT), setup = {
         host(DEVBOX).snapshot = Demo.devbox(appStatus = "done")

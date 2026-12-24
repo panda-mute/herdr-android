@@ -144,15 +144,34 @@ fun HeldList(
     }
 }
 
-/** The quick replies over the composer, one tap each to send; the pencil at the end edits them. */
+/**
+ * The replies over the composer: what the agent [offers] to do next, each put in the box to look over
+ * and send, then your quick [replies], one tap each to send; the pencil at the end edits those.
+ */
 @Composable
-fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?) {
+fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?, offers: List<String> = emptyList(), onOffer: (String) -> Unit = {}) {
     val c = Herdr.colors
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        offers.forEach { o ->
+            Box(
+                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Put in the message box", onClick = { onOffer(o) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    Modifier.widthIn(max = 280.dp).clip(HerdrShapes.Pill).background(c.accentTint).hairline(HerdrShapes.Pill)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(HerdrIcons.Reply, null, Modifier.size(14.dp), tint = c.accent)
+                    Spacer(Modifier.width(6.dp))
+                    Text(o, style = MaterialTheme.typography.labelLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         replies.forEach { r ->
             Box(
                 Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Send", onClick = { onReply(r) }),

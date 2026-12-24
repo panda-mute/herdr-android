@@ -581,6 +581,10 @@ fun AgentActionsSheet(
     paneLabel: String,
     onDismiss: () -> Unit,
     onTerminal: (() -> Unit)? = null,
+    /** Finds words in its chat. */
+    onFind: (() -> Unit)? = null,
+    /** Goes back to before one of your messages ([com.makefunstuff.herdr.core.chat.AgentRewind]). */
+    onRewind: (() -> Unit)? = null,
     /** Auto-approve for it, when that is on in Settings, and how it stands. */
     onAutoApprove: (() -> Unit)? = null,
     autoApprove: String? = null,
@@ -625,6 +629,8 @@ fun AgentActionsSheet(
             tabRows()
             ManageHeading("Agent")
         }
+        if (onFind != null) ManageRow("Find in chat", icon = HerdrIcons.Search) { onFind() }
+        if (onRewind != null) ManageRow("Rewind", detail = "Go back to before one of your messages", icon = HerdrIcons.Undo2, chevron = true) { onRewind() }
         // herdr-core's agents have none of classic herdr's names, focus or explanations: their details only.
         if (target != null && HcMapping.address(target) == null) {
             ManageRow("Rename agent", icon = HerdrIcons.Pencil, chevron = true) { rename = true }

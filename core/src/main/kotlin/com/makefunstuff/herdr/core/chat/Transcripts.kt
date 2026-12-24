@@ -68,11 +68,18 @@ abstract class Transcript {
     protected var recordOffset: Long? = null
         private set
 
+    /** Where its conversation goes back to an earlier point, for the formats that keep what came after. */
+    internal open val branches: Branches? = null
+    private var line = 0
+    private val born = HashMap<String, Int>()
+
     fun feed(line: String, offset: Long? = null) {
         recordOffset = offset
         if (line.isBlank() || line[0] != '{') return
         val obj = runCatching { TranscriptJson.parseToJsonElement(line).jsonObject }.getOrNull() ?: return
         activity?.feed(obj, offset)
+        this.line++
+        branches?.at(obj, this.line)?.let { back -> drop(born.filterValues { it > back }.keys.toSet()) }
         runCatching { read(obj) }
     }
 
@@ -80,11 +87,13 @@ abstract class Transcript {
 
     protected fun put(item: ChatItem) {
         entries[item.id] = item
+        born.putIfAbsent(item.id, line)
         version++
     }
 
     /** Items [ids] are no longer in the conversation: you went back to before them. */
     protected fun drop(ids: Set<String>) {
+        born.keys.removeAll(ids)
         if (ids.isNotEmpty() && entries.keys.removeAll(ids)) version++
     }
 
@@ -175,6 +184,8 @@ private val TAG = Regex("<([a-z-]+)>([\\s\\S]*?)</\\1>")
  * own file (`<session>/subagents/agent-<id>.jsonl`), whose every line is marked as a side chain.
  */
 class ClaudeTranscript(private val sidechain: Boolean = false) : Transcript() {
+    override val branches = if (sidechain) null else ClaudeBranches()
+
     override fun read(obj: JsonObject) {
         if ((obj.bool("isSidechain") && !sidechain) || obj.bool("isMeta")) return
         if (obj.str("type") == "queue-operation") return queueOp(obj)
@@ -309,6 +320,7 @@ class ClaudeTranscript(private val sidechain: Boolean = false) : Transcript() {
  * `user_message`/`agent_message` events and raw function calls.
  */
 class CodexTranscript : Transcript() {
+    override val branches = CodexBranches()
     private var itemMode = false
     private var seq = 0
 

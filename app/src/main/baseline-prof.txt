@@ -1,0 +1,13 @@
+# What Android compiles ahead of time instead of interpreting until the phone has sat idle and charging:
+# an APK installed from a file has only its libraries' own rules otherwise, none of the app's code.
+# The app's code, then what draws its screens and carries its data (methods only: their classes aren't loaded at start).
+HSPLcom/makefunstuff/herdr/**;->**(**)**
+Lcom/makefunstuff/herdr/**;
+HLandroidx/activity/**;->**(**)**
+HLandroidx/collection/**;->**(**)**
+HLandroidx/compose/**;->**(**)**
+HLandroidx/lifecycle/**;->**(**)**
+HLandroidx/navigation/**;->**(**)**
+HLkotlin/**;->**(**)**
+HLkotlinx/coroutines/**;->**(**)**
+HLkotlinx/serialization/**;->**(**)**
