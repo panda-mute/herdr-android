@@ -490,6 +490,13 @@ fun scenes(): List<Scene> = listOf(
     // An agent's chat: its transcript, a blocked agent's question, a Codex transcript.
     Scene("chat", route = Routes.agent(DEVBOX, APP_AGENT)),
     Scene("chat-blocked", route = Routes.agent(DEVBOX, API_AGENT)),
+    // The advanced mode: on for an agent at work; what it leaves to the person (a migration), with the reason; its
+    // row in the ⋯ menu, its sheet as it opens and with the risky ones allowed too.
+    Scene("chat-auto-approve", route = Routes.agent(DEVBOX, APP_AGENT), setup = { autoApprove = AUTO }, actions = { it.autoApprove(DEVBOX, APP_AGENT, "herdr-android", 42) }),
+    Scene("chat-auto-approve-left", route = Routes.agent(DEVBOX, API_AGENT), setup = { autoApprove = AUTO }, actions = { it.autoApprove(DEVBOX, API_AGENT, "api-server", 60) }),
+    Scene("auto-approve-menu", route = Routes.agent(DEVBOX, API_AGENT), setup = { autoApprove = AUTO }, actions = { tapLabel("More") }),
+    Scene("auto-approve-sheet", route = Routes.agent(DEVBOX, API_AGENT), setup = { autoApprove = AUTO }, actions = { tapLabel("More"); tapExact("Auto-approve") }),
+    Scene("auto-approve-sheet-risky", route = Routes.agent(DEVBOX, API_AGENT), setup = { autoApprove = AUTO }, actions = { tapLabel("More"); tapExact("Auto-approve"); tapText("Risky ones too") }),
     // An agent at work on a board task: the title bar names the task, the agent and where it runs under it.
     Scene("chat-task", route = Routes.agent(DEVBOX, APP_AGENT), setup = { home() }),
     // The question docked over the composer, made for thumbs: "No, tell it…" folds it while the reply is written;
@@ -1140,6 +1147,12 @@ fun scenes(): List<Scene> = listOf(
         "settings-guard", route = Routes.GUARD,
         setup = { guard = com.makefunstuff.herdr.data.GuardState(off = setOf("stop"), appLock = true, lockAfter = 5) },
     ),
+    // Auto-approve: off, as it comes; on, with the agents it is on for and what it approved.
+    Scene("settings-auto-approve-off", route = Routes.AUTO_APPROVE),
+    Scene("settings-auto-approve", route = Routes.AUTO_APPROVE, setup = { autoApprove = AUTO }, actions = {
+        it.autoApprove(DEVBOX, APP_AGENT, "herdr-android", 42)
+        it.autoApprove(DEVBOX, SITE_AGENT, "site", 240, everything = true)
+    }),
     Scene("settings-guard-nolock", route = Routes.GUARD, setup = { screenLock = false }),
     Scene("app-lock", setup = { guard = com.makefunstuff.herdr.data.GuardState(appLock = true); unlockAnswer = null }),
 
@@ -1195,3 +1208,13 @@ private fun SceneData.agyAtWork() {
     h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy").replace("\"done\"", "\"working\"")).jsonObject
     h.transcripts += Demo.SITE_SESSION to Demo.resource("agy-work.jsonl")
 }
+
+/** Auto-approve allowed, with what it approved this morning. */
+private val AUTO = com.makefunstuff.herdr.data.AutoApproveState(
+    on = true,
+    log = listOf(
+        com.makefunstuff.herdr.data.AutoApproved(Demo.NOW - 4 * 60_000, "herdr-android", "./gradlew -p core test --tests '*ChatTest*'"),
+        com.makefunstuff.herdr.data.AutoApproved(Demo.NOW - 11 * 60_000, "api-server", "Edit src/jobs/list.ts"),
+        com.makefunstuff.herdr.data.AutoApproved(Demo.NOW - 26 * 60_000, "api-server", "npm run test -- jobs"),
+    ),
+)

@@ -22,6 +22,8 @@ data class BlockedPrompt(
     val multiSelect: Boolean = false,
     /** The row the cursor is on, counted as the arrow keys move ([PromptOption.row]). */
     val cursor: Int = options.getOrNull(selected)?.row ?: selected,
+    /** What it asks about may begin above what was read: no edge of its dialog was found over [details]. */
+    val cut: Boolean = false,
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -215,8 +217,11 @@ data class BlockedPrompt(
         /** Claude's advice inside its prompt ("Tip: auto mode handles these prompts for you…"): not about this request. */
         private val TIP = Regex("^Tip: ")
 
-        /** Parses the bottom of a blocked agent's screen; null when no menu is visible. */
-        fun parse(screen: String): BlockedPrompt? {
+        /** How many lines over the menu are read for what it is about: enough for a card. */
+        private const val CARD_LINES = 14
+
+        /** Parses the bottom of a blocked agent's screen, up to [reach] lines over its menu; null when no menu is visible. */
+        fun parse(screen: String, reach: Int = CARD_LINES): BlockedPrompt? {
             val lines = screen.lines().map(::unbox)
             claudeQuestion(lines)?.let { return it }
             val width = lines.maxOfOrNull { it.length } ?: return null
@@ -309,7 +314,8 @@ data class BlockedPrompt(
                 else o.copy(row = i)
             }
 
-            val above = context(lines, start, width).filterNot {
+            val (read, cut) = context(lines, start, width, reach)
+            val above = read.filterNot {
                 CLAUDE_TABS.containsMatchIn(it) || TIP.containsMatchIn(it) || AGY_BANNER.containsMatchIn(it)
             }
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
@@ -318,7 +324,7 @@ data class BlockedPrompt(
             val question = above.getOrNull(questionAt) ?: "The agent needs your answer"
             val details = above.filterIndexed { i, _ -> i != questionAt }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
-            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi)
+            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, cut = cut)
         }
 
         /**
@@ -414,14 +420,15 @@ data class BlockedPrompt(
                 // Cancel last, as the web UI puts it.
                 .sortedBy { it.key == "esc" }
 
-        /** The lines above the menu that explain it, joined back into sentences where they wrapped. */
-        private fun context(lines: List<String>, menuStart: Int, width: Int): List<String> {
+        /** The lines above the menu that explain it, joined back into sentences where they wrapped, and whether they may go on above. */
+        private fun context(lines: List<String>, menuStart: Int, width: Int, reach: Int): Pair<List<String>, Boolean> {
             val picked = mutableListOf<String>()
             var i = menuStart - 1
-            while (i >= 0 && picked.size < 14) {
+            var edge = false
+            while (i >= 0 && picked.size < reach) {
                 val line = lines[i]
                 val text = line.trim()
-                if (HARD_RULE.matches(text) || CURSOR.matches(line) || text.startsWith("•") || text.startsWith("●") || BOX_EDGE.containsMatchIn(text)) break
+                if (HARD_RULE.matches(text) || CURSOR.matches(line) || text.startsWith("•") || text.startsWith("●") || BOX_EDGE.containsMatchIn(text)) { edge = true; break }
                 picked.add(0, line)
                 i--
             }
@@ -444,7 +451,7 @@ data class BlockedPrompt(
                 }
                 prev = line
             }
-            return out
+            return out to !edge
         }
 
         /** Drops the side borders of a boxed dialog so its contents parse like any other screen. */

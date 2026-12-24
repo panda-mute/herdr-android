@@ -146,6 +146,8 @@ object Routes {
     const val QUIET = "settings/quiet"
     /** Which actions ask for the fingerprint, and the app lock. */
     const val GUARD = "settings/guard"
+    /** The advanced mode in which the app answers an agent's plain questions by itself. */
+    const val AUTO_APPROVE = "settings/auto-approve"
     /** The quick replies over an agent's message box. */
     const val COMPOSER = "settings/replies"
     /** Which notifications reach the phone, holding them while you are at a machine, and the watches. */
@@ -356,6 +358,7 @@ internal fun NavGraphBuilder.screens(nav: NavHostController, tasks: @Composable 
     composable(Routes.SETTINGS) { SettingsScreen(nav) }
     composable(Routes.QUIET) { QuietHoursScreen(nav) }
     composable(Routes.GUARD) { com.makefunstuff.herdr.ui.settings.GuardScreen(nav) }
+    composable(Routes.AUTO_APPROVE) { com.makefunstuff.herdr.ui.settings.AutoApproveScreen(nav) }
     composable(Routes.COMPOSER) { com.makefunstuff.herdr.ui.settings.QuickRepliesScreen(nav) }
     composable(Routes.RULES) { com.makefunstuff.herdr.ui.settings.AlertRulesScreen(nav) }
     composable(Routes.BRIEF) { BriefScreen(nav) }

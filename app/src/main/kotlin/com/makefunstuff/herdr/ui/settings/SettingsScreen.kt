@@ -70,6 +70,7 @@ fun SettingsScreen(nav: NavHostController) {
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             QuietCard(padded = true) { GuardRow(onOpen = { nav.navigate(Routes.GUARD) }) }
+            QuietCard(padded = true) { AutoApproveRow(onOpen = { nav.navigate(Routes.AUTO_APPROVE) }) }
             QuietCard(padded = true) { NotificationsCard(onQuietHours = { nav.navigate(Routes.QUIET) }, onRules = { nav.navigate(Routes.RULES) }) }
             QuietCard(padded = true) { BriefCard(onOpen = { nav.navigate(Routes.BRIEF) }, onSchedule = { nav.navigate(Routes.BRIEF_SETTINGS) }) }
             AutopilotCard(onOpen = { nav.navigate(Routes.autopilot(it)) })

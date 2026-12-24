@@ -2,6 +2,8 @@ package com.makefunstuff.herdr.core.chat
 
 import com.makefunstuff.herdr.core.api.AgentStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
 /**
@@ -9,6 +11,14 @@ import java.io.IOException
  * [AgentPort] (classic herdr's or herdr-core's).
  */
 object AgentInput {
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * One answer at a time in a pane: the person's No is arrows and then Enter, and an Enter of
+     * [AutoApprover]'s in between would pick another option. Who comes second reads the screen again.
+     */
+    internal suspend fun <T> alone(paneId: String, block: suspend () -> T): T = locks.getOrPut(paneId) { Mutex() }.withLock { block() }
+
     /** Presses [keys] in the agent's pane ([named]: an agent herdr started itself). */
     suspend fun keys(api: AgentPort, paneId: String, keys: List<String>, named: Boolean) = api.keys(paneId, keys, named)
 
@@ -31,7 +41,7 @@ object AgentInput {
      * choices: an answer pressed on a question that changed in the meantime would go to another one.
      * The keys count from where the cursor is now. Throws [Changed] when it moved on.
      */
-    suspend fun choose(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, named: Boolean) {
+    suspend fun choose(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, named: Boolean) = alone(paneId) {
         val now = current(api, paneId, asked)
         pressChoice(api, paneId, now.keysFor(index), named)
     }
@@ -51,19 +61,23 @@ object AgentInput {
         }
     }
 
+    /** Picks option [index] of [now], just read off the screen by [AutoApprover], which compared it itself. */
+    internal suspend fun press(api: AgentPort, paneId: String, now: BlockedPrompt, index: Int, named: Boolean) =
+        pressChoice(api, paneId, now.keysFor(index), named)
+
     private const val MOVE_STEP_MS = 60L
     private const val ENTER_AFTER_MOVE_MS = 120L
     private const val READ_ATTEMPTS = 3
     private const val READ_RETRY_MS = 150L
 
     /** Ticks exactly [wanted] of a multiple choice and sends it, on the same question as [asked]. */
-    suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) {
+    suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) = alone(paneId) {
         val now = current(api, paneId, asked)
         keys(api, paneId, now.keysForTicks(wanted), named)
     }
 
     /** Your own words as the answer: the cursor to "Type something.", the words, Enter. */
-    suspend fun typeAnswer(api: AgentPort, paneId: String, asked: BlockedPrompt, text: String, named: Boolean) {
+    suspend fun typeAnswer(api: AgentPort, paneId: String, asked: BlockedPrompt, text: String, named: Boolean) = alone(paneId) {
         val now = current(api, paneId, asked)
         val move = now.keysToType() ?: throw IOException("This question takes only its choices.")
         if (move.isNotEmpty()) keys(api, paneId, move, named)
@@ -120,7 +134,7 @@ object AgentInput {
         label: String,
         details: List<String>,
         named: Boolean = true,
-    ) {
+    ) = alone(paneId) {
         if (named && api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
         var matched: BlockedPrompt? = null
         for (attempt in 0 until READ_ATTEMPTS) {

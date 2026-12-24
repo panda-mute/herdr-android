@@ -99,6 +99,7 @@ import com.makefunstuff.herdr.ui.images.rememberImageTray
 import androidx.compose.runtime.CompositionLocalProvider
 import com.makefunstuff.herdr.core.host.Attachments
 import com.makefunstuff.herdr.ui.common.rememberDraft
+import com.makefunstuff.herdr.data.AutoGrant
 import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
@@ -215,6 +216,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     var sending by remember { mutableStateOf(false) }
     var showKeys by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // The advanced mode: the app answers this agent's plain questions by itself.
+    val auto by container.autoApprove.state.collectAsStateWithLifecycle()
+    val autoGrants by container.autoApprove.grants.collectAsStateWithLifecycle()
+    val autoGrant = autoGrants[AutoGrant.key(machineId, paneId)]
+    var autoSheet by remember { mutableStateOf(false) }
     val listState = rememberChatListState(paneId)
     val stick = rememberStickToBottom(listState)
     // Pictures for the agent wait in the composer (and are copied to its machine) until the message goes.
@@ -607,6 +613,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     ChatTurns.doing(running) ?: activity, online = host.online,
                 )
             }
+            if (autoGrant != null && !typing) {
+                AutoApproveStrip(autoGrant, { now }, waiting = status == AgentStatus.Blocked, onOpen = { autoSheet = true }, onStop = { container.autoApprove.stop(autoGrant.key) })
+            }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
             ChatSurface(
@@ -764,6 +773,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
             },
             onTerminal = { menu = false; nav.navigate(Routes.terminal(machineId, paneId)) },
+            onAutoApprove = if (agent == null || !(auto.on || autoGrant != null)) null else ({ menu = false; autoSheet = true }),
+            autoApprove = autoGrant?.let { "On · ${it.left(container.clock())}" } ?: "Off",
             onToggleKeys = { menu = false; showKeys = !showKeys },
             showKeys = showKeys,
             onKey = { menu = false; keys(it) },
@@ -776,6 +787,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             onActivity = if (inBubble || onCore) null else ({ menu = false; nav.navigate(Routes.activity(machineId, pane = paneId)) }),
         )
     }
+    if (autoSheet && agent != null) AutoApproveSheet(machineId, agent, heading, onDismiss = { autoSheet = false })
     var agyModes by remember(paneId) { mutableStateOf<com.makefunstuff.herdr.core.chat.BlockedPrompt?>(null) }
     var agyModelPicker by remember(paneId) { mutableStateOf(false) }
     var usageOpen by remember(paneId) { mutableStateOf(false) }

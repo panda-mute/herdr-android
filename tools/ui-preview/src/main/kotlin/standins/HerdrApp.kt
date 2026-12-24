@@ -53,6 +53,8 @@ class AppContainer(app: Context) {
     val push = PushStore(app)
     val triage = com.makefunstuff.herdr.data.TriageStore(java.io.File(app.filesDir, "triage.json"))
     val inbox = Inbox(java.io.File(app.filesDir, "alerts.json"), PreviewAlerts, muted = triage::mutes)
+    /** Auto-approve, at the demo's fixed time. */
+    val autoApprove = com.makefunstuff.herdr.data.AutoApprove(scope, java.io.File(app.filesDir, "auto-approve.json"), com.makefunstuff.herdr.data.AutoApprove.links(hosts), clock = { Demo.NOW })
     val phone = PreviewPhone
     val pushHosts = PushHosts(scope, hosts, machines, push, phone)
     val quietWork = QuietWork(scope, push.state, phone, inbox, foreground = { hosts.isForeground })

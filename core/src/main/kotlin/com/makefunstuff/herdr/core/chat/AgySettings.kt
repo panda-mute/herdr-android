@@ -91,9 +91,12 @@ object AgySettings {
     private val MENU_HINT = Regex("(?i)(↑/↓|↑↓)\\s*(navigate|select)|\\benter\\s+(?:to\\s+)?(confirm|save|select|submit)\\b")
 
     /** Only explicit CLI menus, never an ordinary `> prompt`, quota viewer or model output. */
-    fun prompt(screen: String): BlockedPrompt? {
+    fun prompt(screen: String): BlockedPrompt? = prompt(screen, BlockedPrompt.parse(screen))
+
+    /** The same for a [menu] read off [screen] already. */
+    internal fun prompt(screen: String, menu: BlockedPrompt?): BlockedPrompt? {
         if (screen.lineSequence().any { it.trim().removePrefix("└").trim() in setOf("Settings", "Switch Model", "Models & Quota") } || modes(screen) != null) return null
-        val menu = BlockedPrompt.parse(screen) ?: return null
+        if (menu == null) return null
         // Check the menu's own footer (immediately beneath the options), never a global `esc to cancel` status bar.
         return menu.takeIf { it.options.size >= 2 && it.hint?.let(MENU_HINT::containsMatchIn) == true }
     }

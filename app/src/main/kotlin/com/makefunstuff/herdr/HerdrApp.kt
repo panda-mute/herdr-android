@@ -98,6 +98,13 @@ class HerdrApp : Application() {
                 container.quietWork.check()
             }
         }, modes, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Auto-approve goes on with the app off the screen, under a notification that says so and stops it.
+        container.scope.launch {
+            container.autoApprove.grants.map { it.isNotEmpty() }.distinctUntilChanged().collect { on ->
+                // Android refused the service: it would go on unseen, or not at all, so it ends.
+                if (on && runCatching { com.makefunstuff.herdr.push.AutoApproveService.start(this@HerdrApp) }.isFailure) container.autoApprove.stopAll()
+            }
+        }
         // The widgets follow the counts (their time to the minute), the Coordinator used last and what waits on you.
         container.scope.launch {
             combine(
@@ -147,6 +154,11 @@ class AppContainer(app: Application) {
     val guard = com.makefunstuff.herdr.data.GuardStore(java.io.File(app.filesDir, "guard.json"), com.makefunstuff.herdr.guard.AndroidUnlock(app))
     // With the app lock on, a locked phone shows its notifications without what they are about.
     val inbox = Inbox(java.io.File(app.filesDir, "alerts.json"), AndroidAlerts(app, appLock = { guard.state.value.appLock }), muted = triage::mutes)
+    /** The advanced mode: the app answers Yes to an agent's plain questions by itself, for a while. */
+    val autoApprove = com.makefunstuff.herdr.data.AutoApprove(
+        scope, java.io.File(app.filesDir, "auto-approve.json"), com.makefunstuff.herdr.data.AutoApprove.links(hosts),
+        onApproved = { machineId, paneId -> inbox.dismiss(com.makefunstuff.herdr.core.push.Alerts.agentTag(machineId, paneId)) },
+    )
     val phone = AndroidPhone(app, push)
     val pushHosts = PushHosts(scope, hosts, machines, push, phone)
     val quietWork = QuietWork(scope, push.state, phone, inbox, foreground = { hosts.isForeground })

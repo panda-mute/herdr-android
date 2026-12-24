@@ -106,6 +106,8 @@ class SceneData {
     /** Whether the phone has a screen lock (or a fingerprint) to ask with; and what its prompt answers (null: it stays up). */
     var screenLock: Boolean = true
     var unlockAnswer: Boolean? = true
+    /** Auto-approve: whether the mode is on, and what it approved, as saved before the app opens (AutoApprove). */
+    var autoApprove: com.makefunstuff.herdr.data.AutoApproveState? = null
     /** The brief's part as saved before the app opens (BriefStore): its schedule, when you last looked, what you saw. */
     var brief: com.makefunstuff.herdr.brief.BriefState? = null
     /** Shared to the app from elsewhere (the share sheet), waiting for a machine. */
@@ -146,6 +148,10 @@ class SceneData {
 class SceneContext(val container: AppContainer, val nav: NavHostController, val data: SceneData) {
     /** Makes the app read [machineId]'s snapshot again now, as an event from herdr would. */
     fun refresh(machineId: String) = container.hosts.session(machineId)?.refresh()
+
+    /** Turns auto-approve on for an agent, as its chat's sheet does. */
+    fun autoApprove(machineId: String, paneId: String, name: String, minutes: Int, everything: Boolean = false) =
+        container.autoApprove.start(machineId, container.hosts.agents.value.first { it.machine.id == machineId && it.agent.paneId == paneId }.agent, name, everything, minutes)
 }
 
 fun main(args: Array<String>) {
@@ -234,6 +240,7 @@ fun render(scene: Scene, dark: Boolean, file: File) {
     data.appChange?.let { context.filesDir.resolve("app-change.json").writeText(Json.encodeToString(com.makefunstuff.herdr.change.AppChanges.Saved.serializer(), it)) }
     data.textSizes?.let { context.filesDir.resolve("text-sizes.json").writeText(Json.encodeToString(com.makefunstuff.herdr.data.TextSizeStore.Sizes.serializer(), it)) }
     data.guard?.let { context.filesDir.resolve("guard.json").writeText(Json.encodeToString(com.makefunstuff.herdr.data.GuardState.serializer(), it)) }
+    data.autoApprove?.let { context.filesDir.resolve("auto-approve.json").writeText(Json.encodeToString(com.makefunstuff.herdr.data.AutoApproveState.serializer(), it)) }
     if (data.held.isNotEmpty()) context.filesDir.resolve("held.json").writeText(Json.encodeToString(ListSerializer(Alert.serializer()), data.held))
     IdentityStore.initial = scene.key
     FakeMachines.machines = data.hosts

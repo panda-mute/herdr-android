@@ -77,6 +77,18 @@ When an agent asks, its question is docked over the composer.
 - A tag says what the action does, such as *pushes* or *installs packages*. It is red when it can't be undone (*deletes files*, *force-pushes*).
 - Claude's own multiple-choice questions show each option with its description, and a **Submit** for several answers.
 
+**Auto-approve (advanced)**
+
+The app can answer Yes for you. It is off until you allow it in **Settings → Auto-approve**. Then turn it on for one agent in its chat's **⋯ → Auto-approve**, for 30 minutes, 1 hour or 4 hours.
+
+- It gives a one-time Yes to commands and file edits, one at a time. A line under the chat's status counts down and has **Stop**.
+- It goes on while the app is closed. A notification stays up, with **Stop**. It ends when its time is up, when the agent exits, and when Android ends the app.
+- What deletes, pushes, deploys, installs, runs as root or touches keys and settings waits for you, with the reason. So does a command that doesn't fit on the agent's screen, and a question the app doesn't know. **Risky ones too** approves these as well, except a command it can't see whole.
+- It never picks **Always allow**, starts a plan, trusts a folder, or answers a question with choices.
+- **Settings → Auto-approve** lists the last 200 things it approved.
+
+It goes by the words of a command, not by what a script does inside. It saves taps; it does not protect the machine. While it is on it keeps the phone from sleeping fully, which uses battery.
+
 ## Pictures and voice
 
 **Pictures.** In any chat, **+** offers **Take a photo**, **Photos**, **Latest screenshot** and **File**. Up to 10 go with one message.
@@ -233,7 +245,7 @@ The app can change itself, with the work done on one of your machines.
 
 ## Settings and security
 
-**Fingerprint and app lock** asks for your fingerprint (or face, or PIN) before what can't be undone: **Always allow** on a question, **Approve and merge**, **Stop a process**, **Agent logins** and **Replace the SSH key**. Each can be turned off.
+**Fingerprint and app lock** asks for your fingerprint (or face, or PIN) before what can't be undone: **Always allow** on a question, **Auto-approve an agent**, **Approve and merge**, **Stop a process**, **Agent logins** and **Replace the SSH key**. Each can be turned off.
 
 **App lock** asks when the app opens, and again after it was away for a while. It hides the app in recent apps, and a locked phone's notifications only say "Something needs you".
 

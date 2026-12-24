@@ -58,6 +58,7 @@ val androidOnly = listOf(
     "com/makefunstuff/herdr/push/AndroidAlerts.kt",
     "com/makefunstuff/herdr/push/AndroidLive.kt",
     "com/makefunstuff/herdr/push/WorkService.kt",
+    "com/makefunstuff/herdr/push/AutoApproveService.kt",
     "com/makefunstuff/herdr/share/ShareActivity.kt",
     "com/makefunstuff/herdr/share/CoordinatorTile.kt",
     "com/makefunstuff/herdr/share/Widgets.kt",

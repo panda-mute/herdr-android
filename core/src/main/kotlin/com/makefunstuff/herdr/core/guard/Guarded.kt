@@ -10,6 +10,7 @@ package com.makefunstuff.herdr.core.guard
  */
 enum class Guarded(val key: String, val title: String, val detail: String, val confirmed: Boolean) {
     AlwaysAllow("always", "Always allow", "“Yes, and don't ask again” on an agent's question: it changes what the agent may do for good", confirmed = false),
+    AutoApprove("auto", "Auto-approve an agent", "The app answers Yes to an agent's questions by itself for a while", confirmed = true),
     Merge("merge", "Approve and merge", "A board task's work goes into its main branch, also from a notification", confirmed = false),
     StopProcess("stop", "Stop a process", "From a machine's health: a process, the leftovers of done tasks, Gradle daemons", confirmed = true),
     RemoveWorktree("worktree", "Remove a worktree", "Its checkout is deleted, with changes that aren't committed", confirmed = true),
