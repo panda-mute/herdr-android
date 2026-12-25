@@ -98,8 +98,11 @@ internal class AgyCall(val name: String, private val args: JsonObject) {
         /** Arguments for agy's own bookkeeping. */
         private val HARNESS = setOf("toolSummary", "toolAction", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "ArtifactMetadata", "ImageOptions")
 
-        /** agy writes each argument as JSON in a string (`"Path": "\"/tmp/a\""`), a long one cut short. */
-        fun decode(args: JsonObject): JsonObject = JsonObject(args.mapValues { (_, v) ->
+        /**
+         * In `transcript.jsonl` agy writes each argument as JSON in a string (`"Path": "\"/tmp/a\""`), a long
+         * one cut short; in `transcript_full.jsonl` they are plain, and a file's text that is JSON stays text.
+         */
+        fun decode(args: JsonObject): JsonObject = if (!args.values.all(::encoded)) args else JsonObject(args.mapValues { (_, v) ->
             val raw = v.str() ?: return@mapValues v
             when (raw.firstOrNull()) {
                 '"', '{', '[' -> parsed(raw) ?: cut(raw) ?: v
@@ -107,14 +110,26 @@ internal class AgyCall(val name: String, private val args: JsonObject) {
             }
         })
 
+        private val SCALAR = Regex("""true|false|null|-?\d+(\.\d+)?""")
+
+        private fun encoded(v: JsonElement): Boolean {
+            val raw = v.str() ?: return false
+            return when (raw.firstOrNull()) {
+                '"', '{', '[' -> cutAt(raw) != null || parsed(raw) != null
+                else -> SCALAR.matches(raw)
+            }
+        }
+
         private fun parsed(raw: String) = runCatching { TranscriptJson.parseToJsonElement(raw) }.getOrNull()
 
         private const val CUT = "<truncated "
 
+        /** Where `…text\n<truncated 512 bytes>` has its mark, at the very end. */
+        private fun cutAt(raw: String): Int? = raw.lastIndexOf(CUT).takeIf { it > 0 && raw.length - it < 40 }
+
         /** What is left of an argument cut short: a string's beginning, or the edits it still has whole. */
         private fun cut(raw: String): JsonElement? {
-            // `…text\n<truncated 512 bytes>`, at the very end.
-            val mark = raw.lastIndexOf(CUT).takeIf { it > 0 && raw.length - it < 40 }
+            val mark = cutAt(raw)
             val body = if (mark == null) raw else raw.substring(0, mark).trimEnd()
             if (raw.startsWith('"')) {
                 val more = mark?.let { "\n… (${raw.substring(it + CUT.length).trimEnd('>', '\n', ' ')} more)" }
@@ -177,6 +192,8 @@ internal class AgyRecords {
     /** A page can start among a call's results, its planner step on the page before. */
     private var begun = false
     private var rewinds = 0
+    /** The planner step whose reply Gemini's filters held back; agy tells the model so in the next step. */
+    private var blocked = -1
 
     fun read(o: JsonObject, offset: Long?): List<AgyEvent> {
         val index = (o["step_index"] as? JsonPrimitive)?.intOrNull ?: return emptyList()
@@ -216,14 +233,24 @@ internal class AgyRecords {
                     show(id, AgyEvent.Called(id, AgyCall(name, AgyCall.decode(call.obj("args") ?: JsonObject(emptyMap())))))
                 }
                 if (status in CANCELLED) show("$key-stop", AgyEvent.Noticed("$key-stop", "Interrupted", failed = false))
-                else if (stopped) show("$key-stop", AgyEvent.Noticed("$key-stop", problem(o.str("error")), failed = true))
+                else if (stopped && BLOCKED in o.str("error").orEmpty()) {
+                    blocked = index
+                    show("$key-stop", AgyEvent.Noticed("$key-stop", HELD_BACK, failed = true))
+                } else if (stopped) show("$key-stop", AgyEvent.Noticed("$key-stop", problem(o.str("error")), failed = true))
             }
             "GENERIC" -> {
                 val id = expected.remove(index)
                 if (id != null) out += result(id, o, content, status)
                 else if (begun && content.isNotBlank()) output(content).takeIf { it.isNotBlank() }?.let { show(key, AgyEvent.Noticed(key, Transcript.clip(it), failed = false)) }
             }
-            "ERROR_MESSAGE" -> show(key, AgyEvent.Noticed(key, problem(o.str("error") ?: content), failed = true))
+            "ERROR_MESSAGE" -> {
+                val error = o.str("error") ?: content
+                when {
+                    BLOCKED !in error -> show(key, AgyEvent.Noticed(key, problem(error), failed = true))
+                    // Said already, with the reply it is about.
+                    blocked != index - 1 -> show(key, AgyEvent.Noticed(key, HELD_BACK, failed = true))
+                }
+            }
             "CHECKPOINT" -> show(key, AgyEvent.Noticed(key, "Conversation compacted", failed = false))
             // SYSTEM_MESSAGE includes harness instructions, not words from the human or model.
         }
@@ -259,6 +286,8 @@ internal class AgyRecords {
     companion object {
         private val CANCELLED = setOf("CANCELED", "CANCELLED")
         private val FAILED = setOf("ERROR", "FAILED")
+        private const val BLOCKED = "blocked by content safety filters"
+        private const val HELD_BACK = "Gemini's safety filters blocked this reply, so it can't be shown"
         private val EXITED = Regex("""Command exited with code (-?\d+)\.""")
         private val STAMPS = Regex("""^(?:(?:Created|Completed) At:[^\n]*\n?)+""")
 

@@ -3,7 +3,7 @@ package com.makefunstuff.herdr.core.chat
 import com.makefunstuff.herdr.core.activity.AgyActivity
 import kotlinx.serialization.json.JsonObject
 
-/** Antigravity CLI's public, append-only step transcript ([AgyRecords]), not transcript_full or chunk copies. */
+/** Antigravity CLI's append-only step transcript ([AgyRecords]): `transcript_full.jsonl`, or where there is none `transcript.jsonl`, which cuts long texts. */
 class AgyTranscript : Transcript() {
     private val records = AgyRecords()
 

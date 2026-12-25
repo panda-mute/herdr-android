@@ -75,4 +75,22 @@ class AgyTest {
             assertEquals(lines().first(), reader.readLine())
         } finally { p.outputStream.close(); p.waitFor(5,java.util.concurrent.TimeUnit.SECONDS); p.destroyForcibly();home.deleteRecursively() }
     }
+
+    /** `transcript.jsonl` has the middle of long replies cut out, `transcript_full.jsonl` beside it has them whole. */
+    @Test fun readsTheTranscriptWithWholeReplies() {
+        val home = Files.createTempDirectory("agy-full").toFile()
+        val logs = home.resolve(".gemini/antigravity-cli/brain/test-id/.system_generated/logs").apply { mkdirs() }
+        val short = logs.resolve("transcript.jsonl").apply { writeText("short\n") }
+        val full = logs.resolve("transcript_full.jsonl").apply { writeText("whole\n") }
+        try {
+            for (ref in listOf(AgentSessionRef("agy", "id", "test-id"), AgentSessionRef("agy", "path", short.path))) {
+                val p = ProcessBuilder("sh", "-c", TranscriptFollower.command(ref)).also { it.environment()["HOME"] = home.path }.start()
+                try {
+                    val reader = p.inputStream.bufferedReader()
+                    assertTrue(reader.readLine().endsWith(full.path))
+                    assertEquals("whole", reader.readLine())
+                } finally { p.outputStream.close(); p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS); p.destroyForcibly() }
+            }
+        } finally { home.deleteRecursively() }
+    }
 }

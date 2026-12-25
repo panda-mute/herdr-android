@@ -69,8 +69,10 @@ What follows on the screens:
 
 ### Antigravity CLI (agy)
 
-The Android chat reads agy's public step transcript at
-`~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`.
+The Android chat reads agy's step transcript at
+`~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl`,
+or where that is missing `transcript.jsonl` beside it: the same records, but with the middle
+of long replies, results and arguments cut out (`<truncated 1725 bytes>`).
 Session IDs and explicit transcript paths are supported. On Linux, classic herdr panes
 without a session reference are matched against the agy process's `HERDR_PANE_ID`;
 the latest `cascade_id` in that process's own open CLI log selects the transcript.

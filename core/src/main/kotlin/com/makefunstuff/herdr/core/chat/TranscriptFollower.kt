@@ -89,7 +89,7 @@ object TranscriptFollower {
                 for c in "${'$'}d"/projects/*/"${'$'}id".jsonl; do [ -f "${'$'}c" ] && f="${'$'}c" && break; done
                 break ;;
               agy|antigravity|antigravity-cli|antigravity_cli)
-                f=${'$'}(for x in /proc/"${'$'}p"/fd/*; do readlink "${'$'}x"; done 2>/dev/null | grep '/brain/[^/]*/.system_generated/logs/transcript\.jsonl${'$'}' | head -n 1)
+                f=${'$'}(for x in /proc/"${'$'}p"/fd/*; do readlink "${'$'}x"; done 2>/dev/null | grep -E '/brain/[^/]*/.system_generated/logs/transcript(_full)?\.jsonl${'$'}' | head -n 1)
                 [ -n "${'$'}f" ] && break ;;
               codex)
                 if [ -d "/proc/${'$'}p/fd" ]; then
@@ -112,6 +112,11 @@ object TranscriptFollower {
             omp) for c in "${'$'}HOME"/.omp/agent/sessions/*/*_"${'$'}value".jsonl; do [ -f "${'$'}c" ] && f="${'$'}c" && break; done ;;
           esac
         fi
+        # agy keeps two logs, record for record the same, but in transcript.jsonl it cuts the middle out of
+        # long replies, results and arguments (`<truncated 1725 bytes>`): the other one has them whole.
+        case "${'$'}f" in */.system_generated/logs/transcript.jsonl)
+          [ -f "${'$'}{f%.jsonl}_full.jsonl" ] && f="${'$'}{f%.jsonl}_full.jsonl" ;;
+        esac
     """.trimIndent()
 
     /** With a subagent id in `sub`, moves `f` from the session's file to that subagent's own. */

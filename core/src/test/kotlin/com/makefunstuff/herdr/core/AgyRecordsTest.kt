@@ -128,6 +128,42 @@ class AgyRecordsTest {
     }
 
     @Test
+    fun aReplyHeldBackByTheFiltersIsSaidOnce() {
+        val told = mapOf("error" to "A response attempt was blocked by content safety filters\nPlease provide a response that complies")
+        user(0, "Go")
+        feed(1, "PLANNER_RESPONSE", status = "ERROR", more = mapOf("error" to "response was blocked by content safety filters: This request was blocked by Gemini's filters."))
+        feed(2, "ERROR_MESSAGE", more = told)
+        plan(3, say = "Another way")
+        val once = "Gemini's safety filters blocked this reply, so it can't be shown"
+        assertEquals(listOf(once), notices)
+        assertEquals("Another way", t.items().filterIsInstance<ChatItem.Agent>().single().text)
+        // Without the reply it is about, as at the start of a page, it is still said.
+        feed(4, "ERROR_MESSAGE", more = told)
+        assertEquals(listOf(once, once), notices)
+    }
+
+    /** `transcript_full.jsonl` has the arguments as they are. */
+    @Test
+    fun plainArgumentsAreTakenAsTheyAre() {
+        fun plain(name: String, args: JsonObject) = buildJsonObject { put("name", name); put("args", args) }
+        user(0, "Edit")
+        plan(
+            1,
+            plain("run_command", buildJsonObject { put("CommandLine", "\"/opt/my app/run\" --all"); put("WaitMsBeforeAsync", 500) }),
+            plain("write_to_file", buildJsonObject { put("Path", "/w/a.json"); put("Content", "{\"a\":1}\n"); put("Overwrite", false) }),
+            plain("search_web", buildJsonObject { put("query", "\"one\" OR \"two\"") }),
+            plain("edit_file", buildJsonObject {
+                put("Path", "/w/b.kt")
+                put("Edits", buildJsonArray { add(buildJsonObject { put("Target", "x"); put("Replacement", "[1]\n[2]") }) })
+            }),
+        )
+        assertEquals(listOf("\"/opt/my app/run\" --all", "/w/a.json", "\"one\" OR \"two\"", "/w/b.kt"), tools.map { it.summary })
+        assertEquals(1 to 0, tools[1].diffs.single().let { it.added to it.removed })
+        assertEquals(FileChange.Added, tools[1].diffs.single().change)
+        assertEquals(2 to 1, tools[3].diffs.single().let { it.added to it.removed })
+    }
+
+    @Test
     fun goingBackTakesOutWhatCameAfter() {
         user(0, "First")
         plan(1, say = "Answer one")

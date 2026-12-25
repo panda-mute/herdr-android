@@ -530,6 +530,11 @@ fun scenes(): List<Scene> = listOf(
     // an edit as its diff and its counts, the plan.
     Scene("chat-agy-work", route = Routes.agent(DEVBOX, SITE_AGENT), setup = { agyAtWork() }),
     Scene("chat-agy-work-open", route = Routes.agent(DEVBOX, SITE_AGENT), setup = { agyAtWork() }, actions = { tapExact("Edit") }),
+    // A reply Gemini's filters held back, said once, and agy going on by itself.
+    Scene("chat-agy-blocked", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
+        agyAtWork()
+        host(DEVBOX).transcripts += Demo.SITE_SESSION to Demo.resource("agy-work.jsonl").trimEnd() + "\n" + Demo.resource("agy-blocked.jsonl")
+    }),
     Scene("chat-agy-model", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
         val h = host(DEVBOX)
         h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
