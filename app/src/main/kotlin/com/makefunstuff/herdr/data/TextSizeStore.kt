@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 
 /**
@@ -22,7 +23,7 @@ import java.io.File
  */
 class TextSizeStore(private val file: File, saveOn: CoroutineScope? = null, terminalBefore: () -> Float? = { null }) {
     @Serializable
-    data class Sizes(val chat: Float = 1f, val terminal: Float = TERMINAL_DEFAULT)
+    data class Sizes(val chat: Float = 1f, val terminal: Float = TERMINAL_DEFAULT, val version: Int = VERSION)
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _state = MutableStateFlow(load() ?: Sizes(terminal = terminalBefore()?.let(::terminalIn) ?: TERMINAL_DEFAULT))
@@ -55,11 +56,19 @@ class TextSizeStore(private val file: File, saveOn: CoroutineScope? = null, term
         }
     }
 
-    private fun load(): Sizes? =
-        runCatching { if (file.exists()) json.decodeFromString(Sizes.serializer(), file.readText()) else null }.getOrNull()
+    private fun load(): Sizes? = runCatching {
+        if (!file.exists()) return null
+        val saved = json.parseToJsonElement(file.readText()).jsonObject
+        val sizes = json.decodeFromJsonElement(Sizes.serializer(), saved)
+        // Files from before had no version and kept the old default as if it had been chosen.
+        if ("version" !in saved && sizes.terminal == OLD_TERMINAL_DEFAULT) sizes.copy(terminal = TERMINAL_DEFAULT) else sizes
+    }.getOrNull()
 
     companion object {
-        const val TERMINAL_DEFAULT = 11f
+        /** The size of code in a chat (`CodeStyle`), so the two read alike. */
+        const val TERMINAL_DEFAULT = 13f
+        private const val OLD_TERMINAL_DEFAULT = 11f
+        private const val VERSION = 1
         /** What pinching the terminal reaches. */
         val TERMINAL_RANGE = 5f..24f
         /** The chats' sizes Settings steps through, from a little smaller than the phone's to half again. */

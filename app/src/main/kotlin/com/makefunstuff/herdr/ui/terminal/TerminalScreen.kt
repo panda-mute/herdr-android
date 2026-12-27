@@ -132,6 +132,13 @@ private fun urlAt(emu: TerminalEmulator?, cell: CellPoint): String? {
     return urlAt(line, cell.col)
 }
 
+/** The app's own monospaced face, its SemiBold for bold. */
+private fun TerminalView.setMonoFace(context: android.content.Context) {
+    fun face(id: Int) = androidx.core.content.res.ResourcesCompat.getFont(context, id)
+    val regular = face(com.makefunstuff.herdr.R.font.geist_mono_regular) ?: return
+    setTypeface(regular, face(com.makefunstuff.herdr.R.font.geist_mono_semibold) ?: regular)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
@@ -328,6 +335,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
         when (key) {
             is BarKey.Send -> {
                 pace.used(System.nanoTime() / 1_000_000)
+                view?.follow()
                 stream?.send(key.bytes(sticky.mods))
                 sticky = sticky.used()
             }
@@ -515,7 +523,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                     })
                     MenuRow("Select text", HerdrIcons.TextSelect, {
                         menu = false
-                        view?.startSelection(CellPoint(0, 0))
+                        view?.let { it.startSelection(it.firstCell()) }
                         selecting = true
                         context.toast("Drag to select, then Copy or Quote")
                     })
@@ -590,7 +598,8 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                 AndroidView(
                     factory = { ctx ->
                         TerminalView(ctx).also { v ->
-                            androidx.core.content.res.ResourcesCompat.getFont(ctx, com.makefunstuff.herdr.R.font.geist_mono_regular)?.let(v::setTypeface)
+                            v.setMonoFace(ctx)
+                            v.follow()
                             v.onGridSize = { c, r -> grid = c to r }
                             v.onCellTap = { cell -> v.showKeyboard(); tapCell(cell) }
                             v.onCellLongPress = { cell -> v.startSelection(cell); selecting = true }
@@ -611,6 +620,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                         v.onUsed = { pace.used(System.nanoTime() / 1_000_000) }
                         v.onInput = { text ->
                             pace.used(System.nanoTime() / 1_000_000)
+                            v.follow()
                             if (!autoReconnecting) stream?.send(text)
                         }
                         // agy scrolls more lines per wheel tick than plain shells; double the drag threshold when scrolling live.
@@ -729,7 +739,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                     sticky = sticky,
                     fnPage = fnPage,
                     onKey = ::press,
-                    onCursor = { stream?.send(it) },
+                    onCursor = { view?.follow(); stream?.send(it) },
                     onEdit = { editKeys = true },
                     modifier = Modifier.background(Herdr.colors.ground).navigationBarsPadding(),
                 )
@@ -862,7 +872,7 @@ private fun HistoryOverlay(
         AndroidView(
             factory = { ctx ->
                 TerminalView(ctx).also { v ->
-                    androidx.core.content.res.ResourcesCompat.getFont(ctx, com.makefunstuff.herdr.R.font.geist_mono_regular)?.let(v::setTypeface)
+                    v.setMonoFace(ctx)
                     v.isFocusable = false
                     v.isFocusableInTouchMode = false
                     v.fitToView = false

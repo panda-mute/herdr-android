@@ -124,7 +124,7 @@ Both bundled (`res/font`, Regular, Medium, SemiBold). In sp, so they follow the 
 | `labelLarge` | 13 / 18.2 | Mono Medium | Buttons, chips, segments, slots |
 | `labelMedium` | 12 / 16.2 | Mono Medium | Counts, pills |
 | `labelSmall` | 11 / 14.3, +0.08em | Mono SemiBold, capitals | Badges, field labels, nav labels, buses |
-| `CodeStyle` | 13 / 20 | Mono | Code, the terminal (its own size) |
+| `CodeStyle` | 13 / 20 | Mono | Code, the terminal (13 to start with, then its own size) |
 
 Capitals are written with `caps()`; what a screen reader hears keeps the words as written.
 
@@ -189,7 +189,7 @@ drawer's last bus. Never under rows of text; text over an empty state sits on th
 | `IconTile` | A square framed tile; a status LED cut into its corner. |
 | `ChatComposer`, chat | As before in behaviour (one round of controls, Send, Stop, mic, attach, held messages, the prompt card docked over it); square and flat, framed in `lineStrong`, amber while typing. Placeholder: "Message <agent>" everywhere, "Message the Assistant" for an Assistant. A turn at work shows one working line. |
 | Prompt card | Framed in red (the chat's status line says it needs you); its action tag on the right; its choices as square buttons. |
-| Terminal | `ground`, `text`, amber cursor, the workbench's ANSI colours; keys framed, an armed modifier amber. |
+| Terminal | `ground`, `text`, amber cursor, the workbench's ANSI colours; Geist Mono at its own line height (1.3), SemiBold for bold, cells whole pixels wide, Chinese centred in its two; the last line in use stays over the keys; keys framed, an armed modifier amber. |
 
 ## States
 

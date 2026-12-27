@@ -1090,6 +1090,11 @@ fun scenes(): List<Scene> = listOf(
         h.snapshot = Json.parseToJsonElement(h.snapshot.toString().replace("codex", "agy")).jsonObject
     }),
     Scene("terminal-codex", route = Routes.terminal(DEVBOX, Demo.SITE_AGENT)),
+    // The keyboard up (the window shortened, as it does to the screen): a screen the computer keeps taller than what is
+    // left shows its last lines, the prompt over the keys; one with room under its prompt stays at its top. Wide and
+    // bold characters in their cells.
+    Scene("terminal-keyboard", route = Routes.terminal(DEVBOX, APP_SHELL), setup = { host(DEVBOX).screens += APP_SHELL to Demo.shellFull() }, resize = 412 to 560),
+    Scene("terminal-keyboard-short", route = Routes.terminal(DEVBOX, Demo.SITE_AGENT), resize = 412 to 560),
     // A swipe back: the phone's own copy of the history, the computer's window left where it is.
     Scene("terminal-history", route = Routes.terminal(DEVBOX, APP_SHELL), actions = { scrollBack() }),
     // Its ⋯: find, select, copy, the key bar, keep the screen on, reconnect.

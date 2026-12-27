@@ -49,6 +49,14 @@ class PainterTest {
         assertEquals(listOf("a" to 10f, "界" to 20f), r.texts)
     }
 
+    /** Android has no font with them; the text to copy or find stays as the program wrote it. */
+    @Test
+    fun mediaTrianglesAreDrawnWithGlyphsTheFaceHas() {
+        val r = paint("⏴⏵⏶⏷")
+        assertEquals(listOf("◀" to 10f, "▶" to 10f, "▲" to 10f, "▼" to 10f), r.texts)
+        assertEquals("⏵⏵ on", TerminalEmulator(8, 1).apply { feed("⏵⏵ on") }.lineText(0).trimEnd())
+    }
+
     @Test
     fun minimumContrastLiftsUnreadableTextButNotBoxLines() {
         // White text on a paper-coloured terminal, as Claude Code draws its titles in a light theme.

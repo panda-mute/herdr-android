@@ -501,6 +501,15 @@ object Demo {
     /** devbox's shell after `sudo` asked for the password, the cursor after the question. */
     fun shellAsking(): String = SHELL + "sudo systemctl restart herdr-push\n[sudo] password for demo: "
 
+    /** A shell whose screen is full, its prompt on the last of the pane's 50 lines; some of it in Chinese. */
+    fun shellFull(): String = buildString {
+        for (i in 1..44) append("\u001b[32m✓\u001b[0m HostSessionTest.case$i \u001b[90m(${i * 7 % 40} ms)\u001b[0m\n")
+        append("\u001b[1m测试全部通过\u001b[0m，共 44 项，用时 21 秒\n")
+        append("│中文│对齐│\n│abcd│1234│\n")
+        append("\u001b[1;32mBUILD SUCCESSFUL\u001b[0m in 21s\n\n")
+        append("\u001b[1;32mdemo@devbox\u001b[0m:\u001b[1;34m~/src/herdr-android\u001b[0m$ ")
+    }
+
     /** What "Why this state?" says of the blocked api-server agent (herdr's `agent.explain`). */
     fun explain() = obj(
         "explain" to obj(

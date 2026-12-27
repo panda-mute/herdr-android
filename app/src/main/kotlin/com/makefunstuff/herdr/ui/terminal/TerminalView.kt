@@ -19,6 +19,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import com.makefunstuff.herdr.core.terminal.DrawnRows
+import com.makefunstuff.herdr.core.terminal.LivePan
 import com.makefunstuff.herdr.core.terminal.TerminalCanvas
 import com.makefunstuff.herdr.core.terminal.TerminalPainter
 import com.makefunstuff.herdr.core.terminal.TerminalPalette
@@ -75,10 +76,10 @@ class TerminalView(context: Context) : View(context) {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
     private val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
 
-    /** The face the grid is drawn in (the app's JetBrains Mono); bold is the same face, emboldened. */
-    fun setTypeface(face: Typeface) {
+    /** The face the grid is drawn in and its [bold], of the same width. What they lack comes from the phone's fonts, emboldened in bold. */
+    fun setTypeface(face: Typeface, bold: Typeface) {
         textPaint.typeface = face
-        boldPaint.typeface = Typeface.create(face, Typeface.BOLD)
+        boldPaint.typeface = Typeface.create(bold, Typeface.BOLD)
         updateMetrics()
         reportGrid()
         invalidate()
@@ -99,6 +100,9 @@ class TerminalView(context: Context) : View(context) {
     private var baseline = 0f
     private var panX = 0f
     private var panY = 0f
+
+    /** Stays on the last line in use of a grid taller than the view ([LivePan]), until a drag leaves it. */
+    private var following = false
     private var scrollAccum = 0f
 
     /** Widths of what isn't plain ASCII, measured once per text size: a fallback font's glyph costs a shaping each time. */
@@ -136,9 +140,10 @@ class TerminalView(context: Context) : View(context) {
         drawn.clear()
         textPaint.textSize = fontSizePx
         boldPaint.textSize = fontSizePx
-        cellW = textPaint.measureText("M")
+        // Whole pixels, so every letter is as far from the next. The face's own line height (1.3 em) is enough.
+        cellW = max(1f, Math.round(textPaint.measureText("M")).toFloat())
         val fm = textPaint.fontMetrics
-        cellH = Math.ceil(((fm.descent - fm.ascent) * 1.1f).toDouble()).toFloat()
+        cellH = Math.ceil((fm.descent - fm.ascent).toDouble()).toFloat()
         baseline = -fm.ascent + (cellH - (fm.descent - fm.ascent)) / 2f
     }
 
@@ -166,12 +171,25 @@ class TerminalView(context: Context) : View(context) {
     /** Pans to the grid's last line, for a grid taller than the view (the phone's own history). */
     fun panToBottom() {
         fling.forceFinished(true)
+        following = false
         panY = Float.MAX_VALUE
+        invalidate()
+    }
+
+    /**
+     * Shows the last line in use and stays on it, as the keyboard comes and goes and the program
+     * writes on, until a drag goes elsewhere: where typing goes on a grid taller than the view.
+     */
+    fun follow() {
+        if (following) return
+        fling.forceFinished(true)
+        following = true
         invalidate()
     }
 
     fun shiftPanByRows(rows: Int) {
         fling.forceFinished(true)
+        following = false
         panY += rows * cellH
         invalidate()
     }
@@ -179,6 +197,14 @@ class TerminalView(context: Context) : View(context) {
     fun clearSelection() {
         selecting = false
         selection = null
+    }
+
+    /** The first cell that shows whole. */
+    fun firstCell(): CellPoint {
+        val pad = PAD * density
+        fun first(pan: Float, size: Float, count: Int) = Math.ceil(((pan - pad) / size).toDouble()).toInt().coerceIn(0, max(0, count - 1))
+        val emu = emulator ?: return CellPoint(0, 0)
+        return CellPoint(first(panY, cellH, emu.rows), first(panX, cellW, emu.cols))
     }
 
     /** The cell under a touch, or null in the padding or past the grid. */
@@ -197,8 +223,9 @@ class TerminalView(context: Context) : View(context) {
     fun refresh() {
         val emu = emulator ?: return
         val same = synchronized(emu.lock) {
+            val before = panY
             clampPan(emu)
-            drawn.upToDate(emu, painter.shown(emu, cellW, cellH, window()))
+            panY == before && drawn.upToDate(emu, painter.shown(emu, cellW, cellH, window()))
         }
         if (!same) invalidate()
     }
@@ -275,7 +302,15 @@ class TerminalView(context: Context) : View(context) {
         val maxX = max(0f, emu.cols * cellW + 2 * pad - width)
         val maxY = max(0f, emu.rows * cellH + 2 * pad - height)
         panX = panX.coerceIn(0f, maxX)
+        // A grid that follows the view can't be panned: until the program is resized, its last lines show.
+        if ((following || fitToView) && !selecting) panY = LivePan.top(emu, cellH, height.toFloat(), pad)
         panY = panY.coerceIn(0f, maxY)
+    }
+
+    /** After a drag or a flick: follows again once it is back where [follow] would be. */
+    private fun panned() {
+        val emu = emulator ?: return
+        following = synchronized(emu.lock) { abs(panY - LivePan.top(emu, cellH, height.toFloat(), PAD * density)) < 1f }
     }
 
     private fun widthOf(text: String, bold: Boolean): Float {
@@ -322,7 +357,9 @@ class TerminalView(context: Context) : View(context) {
             val squeezed = w > maxWidth * 1.05f && w > 0f
             if (italic) paint.textSkewX = -0.2f
             if (squeezed) paint.textScaleX = maxWidth / w
-            canvas?.drawText(text, x, baseline, paint)
+            // A Chinese character is narrower than its two cells: in their middle, not at their left.
+            val inset = if (w < maxWidth) (maxWidth - w) / 2f else 0f
+            canvas?.drawText(text, x + inset, baseline, paint)
             if (squeezed) paint.textScaleX = 1f
             if (italic) paint.textSkewX = 0f
         }
@@ -346,6 +383,7 @@ class TerminalView(context: Context) : View(context) {
         if (!fling.computeScrollOffset()) return
         panX = fling.currX.toFloat()
         panY = fling.currY.toFloat()
+        panned()
         postInvalidateOnAnimation()
     }
 
@@ -403,7 +441,10 @@ class TerminalView(context: Context) : View(context) {
                 // Pan vertically while the host grid is taller than the view; pulled past its top, scroll back.
                 val maxY = max(0f, emu.rows * cellH + 2 * PAD * density - height)
                 val panning = maxY > 0f && !(panY <= 0f && dy < 0f)
-                if (panning && !horizontal) panY = (panY + dy).coerceIn(0f, maxY)
+                if (panning && !horizontal) {
+                    panY = (panY + dy).coerceIn(0f, maxY)
+                    panned()
+                }
                 invalidate()
                 if (panning || horizontal) return true
             }
@@ -430,6 +471,7 @@ class TerminalView(context: Context) : View(context) {
     }
 
     fun showKeyboard() {
+        follow()
         requestFocus()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)

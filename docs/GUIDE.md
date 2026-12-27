@@ -143,6 +143,7 @@ Any pane opens as a live terminal, sized to the phone.
 - The **⋯** menu has **Find in scrollback**, **Copy screen**, **Keep screen on** and **Reconnect**.
 - When the terminal asks for a password, a masked field appears. It types the password and keeps it nowhere.
 - Pinch to change the text size.
+- With the keyboard up, the last lines stay in view over the keys. Drag to look further up; typing brings you back.
 
 ## Search
 

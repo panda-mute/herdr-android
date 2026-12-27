@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import com.makefunstuff.herdr.core.terminal.LivePan
 import com.makefunstuff.herdr.core.terminal.TerminalCanvas
 import com.makefunstuff.herdr.core.terminal.TerminalEmulator
 import com.makefunstuff.herdr.core.terminal.TerminalPainter
@@ -51,6 +52,7 @@ class TerminalView(context: Context) : View(context) {
     private val density = preview.SCALE
     private var fontSizePx = 11f * density
     private var face: org.jetbrains.skia.Typeface? = null
+    private var boldFace: org.jetbrains.skia.Typeface? = null
     private var font = Font(null, fontSizePx)
     private var cellW = 1f
     private var cellH = 1f
@@ -66,9 +68,11 @@ class TerminalView(context: Context) : View(context) {
         preview.PreviewTerminal.live = this
     }
 
-    fun setTypeface(face: Typeface) {
-        val bytes = Thread.currentThread().contextClassLoader.getResourceAsStream(face.file)?.readBytes() ?: return
-        this.face = FontMgr.default.makeFromData(Data.makeFromBytes(bytes))
+    fun setTypeface(face: Typeface, bold: Typeface) {
+        fun load(from: Typeface) = Thread.currentThread().contextClassLoader.getResourceAsStream(from.file)?.readBytes()
+            ?.let { FontMgr.default.makeFromData(Data.makeFromBytes(it)) }
+        this.face = load(face) ?: return
+        boldFace = load(bold)
         updateMetrics(); reportGrid(); invalidate()
     }
 
@@ -85,9 +89,9 @@ class TerminalView(context: Context) : View(context) {
 
     private fun updateMetrics() {
         font = Font(face, fontSizePx)
-        cellW = font.measureTextWidth("M")
+        cellW = max(1f, Math.round(font.measureTextWidth("M")).toFloat())
         val m = font.metrics
-        cellH = ceil(((m.descent - m.ascent) * 1.1f).toDouble()).toFloat()
+        cellH = ceil((m.descent - m.ascent).toDouble()).toFloat()
         baseline = -m.ascent + (cellH - (m.descent - m.ascent)) / 2f
     }
 
@@ -100,6 +104,9 @@ class TerminalView(context: Context) : View(context) {
         onGridSize(cols, rows)
     }
 
+    /** A scene gives its own selection. */
+    fun firstCell() = CellPoint(0, 0)
+
     fun startSelection(cell: CellPoint) {
         selecting = true
         // A scene can't drag across the grid: it gives the selection to show ([preview.PreviewTerminal]).
@@ -110,6 +117,10 @@ class TerminalView(context: Context) : View(context) {
     private var atBottom = false
     fun shiftPanByRows(rows: Int) { invalidate() }
     fun panToBottom() { atBottom = true; invalidate() }
+
+    /** The live terminal stays on its last line in use; a scene doesn't drag it elsewhere. */
+    private var following = false
+    fun follow() { following = true; invalidate() }
 
     fun clearSelection() {
         selecting = false
@@ -132,7 +143,11 @@ class TerminalView(context: Context) : View(context) {
                 val pad = PAD * density
                 synchronized(emu.lock) {
                     canvas.save()
-                    val panY = if (atBottom) max(0f, emu.rows * cellH + 2 * pad - size.height) else 0f
+                    val panY = when {
+                        atBottom -> max(0f, emu.rows * cellH + 2 * pad - size.height)
+                        following || fitToView -> LivePan.top(emu, cellH, size.height, pad)
+                        else -> 0f
+                    }
                     canvas.translate(pad, pad - panY)
                     // The same cut to what shows as on the phone, so a cell it wrongly skips is missing here too.
                     val window = TerminalPainter.Window(-pad, panY - pad, size.width - pad, panY - pad + size.height)
@@ -171,13 +186,15 @@ class TerminalView(context: Context) : View(context) {
             val cp = text.codePointAt(0)
             val missing = face != null && Font(face, fontSizePx).getUTF32Glyph(cp) == 0.toShort()
             val use = if (missing) FontMgr.default.matchFamilyStyleCharacter(null, org.jetbrains.skia.FontStyle.NORMAL, null, cp) ?: face else face
-            val f = Font(use, fontSizePx).apply {
-                isEmboldened = bold
+            var inset = 0f
+            val f = Font(if (bold && !missing) boldFace ?: use else use, fontSizePx).apply {
+                isEmboldened = bold && (missing || boldFace == null)
                 skewX = if (italic) -0.2f else 0f
                 val w = measureTextWidth(text)
                 if (w > maxWidth * 1.05f && w > 0f) scaleX = maxWidth / w
+                if (w < maxWidth) inset = (maxWidth - w) / 2f
             }
-            canvas.drawString(text, x, baseline, f, this.text)
+            canvas.drawString(text, x + inset, baseline, f, this.text)
         }
     }
 

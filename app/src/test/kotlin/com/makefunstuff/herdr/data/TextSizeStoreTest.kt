@@ -10,7 +10,7 @@ class TextSizeStoreTest {
     @Test fun keepsBothSizesApartAcrossARestart() {
         val file = file()
         val store = TextSizeStore(file)
-        assertEquals(TextSizeStore.Sizes(1f, 11f), store.state.value)
+        assertEquals(TextSizeStore.Sizes(1f, 13f), store.state.value)
         store.setChat(1.3f)
         store.setTerminal(14f)
 
@@ -35,6 +35,17 @@ class TextSizeStoreTest {
         TextSizeStore(file) { 13.5f }.setChat(0.85f)
         // Saved now: what came before is no longer read.
         assertEquals(13.5f, TextSizeStore(file) { 9f }.state.value.terminal)
+    }
+
+    @Test fun theOldDefaultSavedUnaskedGivesWayAChosenSizeStays() {
+        val file = file()
+        file.writeText("""{"chat":1.3,"terminal":11.0}""")
+        assertEquals(TextSizeStore.Sizes(1.3f, 13f), TextSizeStore(file).state.value)
+        file.writeText("""{"chat":1.0,"terminal":9.5}""")
+        assertEquals(9.5f, TextSizeStore(file).state.value.terminal)
+        // 11 chosen from now on is kept.
+        TextSizeStore(file).setTerminal(11f)
+        assertEquals(11f, TextSizeStore(file).state.value.terminal)
     }
 
     @Test fun aPinchSavesOffTheCallersThreadTheLatestOnly() {

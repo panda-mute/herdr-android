@@ -174,7 +174,7 @@ class TerminalPainter(palette: TerminalPalette = TerminalPalette.Default) {
                         drawBox(canvas, BOX[cp - 0x2500], left, top, right, bottom, cellW, fg)
                     cp in 0x2580..0x259F -> drawBlock(canvas, cp, left, top, right, bottom, fg, bg)
                     else -> canvas.drawText(
-                        text, left, top + baseline, right - left, fg,
+                        if (cp in 0x23F4..0x23F7) TRIANGLES[cp - 0x23F4] else text, left, top + baseline, right - left, fg,
                         bold = cell.attrs and Cell.BOLD != 0, italic = cell.attrs and Cell.ITALIC != 0,
                     )
                 }
@@ -388,6 +388,9 @@ class TerminalPainter(palette: TerminalPalette = TerminalPalette.Default) {
             fun mix(s: Int) = (ch(fg, s) * amount + ch(bg, s) * (1 - amount)).roundToInt() and 0xFF
             return (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
         }
+
+        /** ⏴ ⏵ ⏶ ⏷ (Claude Code's "⏵⏵ auto mode on") are in none of Android's fonts: the same shapes the terminal's own face has. */
+        private val TRIANGLES = arrayOf("\u25C0", "\u25B6", "\u25B2", "\u25BC")
 
         // ▖ ▗ ▘ ▙ ▚ ▛ ▜ ▝ ▞ ▟
         private val QUADRANTS = intArrayOf(4, 8, 1, 1 or 4 or 8, 1 or 8, 1 or 2 or 4, 1 or 2 or 8, 2, 2 or 4, 2 or 4 or 8)
